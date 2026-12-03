@@ -140,6 +140,7 @@ How do you usually plan airport transportation when traveling abroad?
 - 일반 텍스트만 (마크다운 없음). 길이 600~1,300자 안팎.
 - 본문 링크가 노출에 미치는 영향은 검증 필요. 가끔 "첫 댓글 링크"와 비교해 notes에 기록.
 - **아티클(linkedin.com/article/new) 말고 일반 게시물(피드 "게시물 작성")로 올린다.** 2026-11 확인: 아티클 페이지는 비로그인 기준 meta robots에 noindex, 일반 게시물은 noindex 없음.
+- **rel 기록 기준 (2026-12-03 확인):** 일반 게시물의 비로그인 화면에서 본문 링크(`public_post-text`, lnkd.in)는 `rel="nofollow"`, 미리보기 카드 링크(`feed-article-content`, linkedin.com/redir 경유)는 rel 없음. link_rel에는 둘을 나눠 적는다. (11/11~12/01 기록의 "rel 없음"은 오기라 정정함. 아티클 2건 11/02·11/03은 본문 링크 rel 없음이 맞음)
 
 ## 3. NBL — 네이버 블로그 (한국어 여행 정보용)
 
