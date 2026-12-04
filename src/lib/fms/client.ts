@@ -29,7 +29,6 @@ async function call<T>(path: string, init: RequestInit & { token?: string } = {}
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...rest.headers,
     },
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),
