@@ -9,7 +9,7 @@ import { normalizeTripType } from "@/lib/trip";
 import { parseDriverCell } from "@/lib/kkday/sheet";
 import { isJiipOn, vehicleFare } from "./fare";
 import {
-  MERGE_HOME_MONTHS, mergeIntoHomeVehicle, OWN_CALL, assignSettleOperators, cashOrderAmount, computePayout, ownCallAmount, settleKey, summarizeVehicleMonth, tripKind,
+  MERGE_HOME, mergeIntoHomeVehicle, OWN_CALL, assignSettleOperators, cashOrderAmount, computePayout, ownCallAmount, settleKey, summarizeVehicleMonth, tripKind,
   type Expenses, type Payout, type VehicleMonth, type VehicleMonthRow,
 } from "./vehicleMonthly";
 
@@ -219,7 +219,7 @@ export async function loadVehicleMonth(db: SupabaseClient, month: string): Promi
     r.cashAmount = r.source === OWN_CALL ? null : cashOrderAmount(r.bookingNo);
   }
 
-  if (MERGE_HOME_MONTHS.includes(month)) mergeIntoHomeVehicle(vehicleRows);
+  if (MERGE_HOME[month]) mergeIntoHomeVehicle(vehicleRows, MERGE_HOME[month]);
 
   const tax = withholdingOf(settings);
 

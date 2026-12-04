@@ -161,16 +161,17 @@ export function assignSettleOperators(rows: VehicleMonthRow[]) {
 }
 
 /**
- * 이 달에만: 다른 차량의 담당 기사가 잠깐 다른 차량으로 운행한 건은 그 기사의 담당 차량 정산으로 합친다 (10월 임걸 9860 → 9914).
- * 11월부터는 차량을 바꾼 기사도 차량별로 따로 정산한다 (예: 정림건 9756 → 11/25부터 9661, 동효천 9661 → 9688)
+ * 다른 차량의 담당 기사가 잠깐 다른 차량으로 운행한 건을 그 기사의 담당 차량 정산으로 합치는 달과 기사.
+ * "all" 이면 그 달 모든 기사 (10월: 임걸 9860 → 9914), 이름 목록이면 그 기사만 (11월: 김용철 9755 → 9778).
+ * 그 밖의 달·기사는 차량을 바꾸면 차량별로 따로 정산한다 (예: 11/25 정림건 9756 → 9661, 동효천 9661 → 9688)
  */
-export const MERGE_HOME_MONTHS = ["2026-10"];
+export const MERGE_HOME: Record<string, "all" | string[]> = { "2026-10": "all", "2026-11": ["김용철"] };
 
 /**
  * 따로 정산되는 줄(settleOperator)인데 그 기사가 같은 달 다른 차량의 담당 기사이면, 그 담당 차량 정산으로 옮긴다.
  * 예) 임걸이 9914 담당인데 10/1에 9860으로 3건 운행 → 9914 임걸 정산에 합침. 담당 차량이 둘 이상이면 그대로 둔다.
  */
-export function mergeIntoHomeVehicle(rows: VehicleMonthRow[]) {
+export function mergeIntoHomeVehicle(rows: VehicleMonthRow[], drivers: "all" | string[] = "all") {
   const home = new Map<string, Set<string>>();
   const plateOf = new Map<string, string>();
   for (const r of rows) {
@@ -180,6 +181,7 @@ export function mergeIntoHomeVehicle(rows: VehicleMonthRow[]) {
   }
   for (const r of rows) {
     if (!r.settleOperator || r.manualSource) continue;
+    if (drivers !== "all" && !drivers.includes(r.settleOperator)) continue;
     const vs = home.get(r.settleOperator);
     if (!vs || vs.size !== 1) continue;
     const w = [...vs][0];
