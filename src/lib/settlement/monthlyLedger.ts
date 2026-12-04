@@ -99,6 +99,7 @@ export async function loadMonthLedger(db: SupabaseClient, month: string): Promis
   return {
     month, kkdayAmount, kkdayStatement, kkdayAdjust, kkdayNet, vehicleExpenses, cost, driverPay, costAuto, driverPayAuto, costOverridden, driverPayOverridden,
     installment, cashExpense, cashSpend, officeExpense, memo: led?.memo ?? null, itemized, items,
-    remain: kkdayNet - cost - driverPay - installment - cashExpense - cashSpend - officeExpense,
+    // 비용(주유·통행료 등)은 기사 급여에서 차감한 금액이라 회사 지출로 빼지 않는다 (표에는 참고로만 보여 준다)
+    remain: kkdayNet - driverPay - installment - cashExpense - cashSpend - officeExpense,
   };
 }

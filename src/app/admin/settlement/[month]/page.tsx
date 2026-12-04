@@ -92,7 +92,7 @@ export default async function MonthLedgerPage({ params }: { params: Promise<{ mo
 
       <div className="card grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
         <div><div className="text-gray-500">KKday 부가세 제외</div><b>{won(r.kkdayNet)}</b></div>
-        <div><div className="text-gray-500">비용</div><b>{won(r.cost)}</b></div>
+        <div><div className="text-gray-500">비용 (급여 차감, 지출 아님)</div><b className="text-gray-400">{won(r.cost)}</b></div>
         <div><div className="text-gray-500">기사 지급(세액포함)</div><b>{won(r.driverPay)}</b></div>
         {LEDGER_CATEGORIES.map((c) => (
           <div key={c.key}><div className="text-gray-500">{c.label}</div><b>{won(totals[c.key])}</b></div>
