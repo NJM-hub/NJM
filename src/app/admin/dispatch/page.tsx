@@ -1,13 +1,17 @@
 import Link from "next/link";
+import { splitContact } from "@/lib/contact";
 import { requireAdmin } from "@/lib/auth";
 import { reasonLabel } from "@/lib/dispatch/reasons";
 import { OWN_CALL_SOURCE } from "@/lib/kkday/sheet";
+import { ko } from "@/lib/ko";
 import { fmtTime, isDate, todayKst, tripLabel, won } from "@/lib/format";
 import { SubmitButton } from "@/components/SubmitButton";
-import { confirmRun, moveAssignment, runDispatch, unconfirmRun } from "./actions";
+import { KkdayFileUpload } from "./KkdayFileUpload";
+import { SheetApply } from "./SheetApply";
+import { addOwnCall, confirmRun, deleteOwnCall, moveAssignment, moveSelected, runDispatch, setExternalFare, unassignAll, unconfirmRun } from "./actions";
 import { CopyBox } from "./CopyBox";
 import { deleteBooking } from "../schedule/actions";
-import { DeleteDateButton } from "../schedule/DeleteControls";
+import { DeleteDateBookingsButton } from "../schedule/DeleteControls";
 
 type Booking = {
   id: string;
@@ -32,6 +36,8 @@ type Booking = {
   pickup_geo: string | null;
   dropoff_geo: string | null;
   source: string | null;
+  fare?: number | null;
+  raw?: Record<string, string> | null;
 };
 
 type Assignment = {
@@ -51,25 +57,32 @@ type Assignment = {
 export default async function DispatchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; run?: string; conflict?: string; to?: string }>;
+  searchParams: Promise<{ date?: string; run?: string; conflict?: string; to?: string; msg?: string; anchor?: string }>;
 }) {
   const sp = await searchParams;
   const date = isDate(sp.date) ? sp.date : todayKst();
   const { supabase } = await requireAdmin();
 
-  const [{ count: bookingCount }, { count: noCoordCount }, { data: vehicles }, { data: drivers }, { data: runs }] = await Promise.all([
+  const [{ count: bookingCount }, { count: noCoordCount }, { count: kkdayCount }, { data: vehiclesRaw }, { data: driversRaw }, { data: runs }, { data: roster }] = await Promise.all([
     supabase.from("bookings").select("id", { count: "exact", head: true }).eq("service_date", date),
     supabase.from("bookings").select("id", { count: "exact", head: true }).eq("service_date", date).or("pickup_lat.is.null,dropoff_lat.is.null"),
-    supabase.from("vehicles").select("id,plate_number,model,seats,grade,active,driver_name").eq("active", true).order("plate_number"),
+    supabase.from("bookings").select("id", { count: "exact", head: true }).eq("service_date", date).or(`source.is.null,source.neq.${OWN_CALL_SOURCE}`),
+    supabase.from("vehicles").select("id,plate_number,model,seats,grade,active,driver_name,jiip").eq("active", true).order("plate_number"),
     supabase.from("drivers").select("id,name,phone,vehicle_id").eq("status", "approved"),
     supabase.from("dispatch_runs").select("id,status,summary,created_at,options").eq("service_date", date).order("created_at", { ascending: false }),
+    supabase.from("driver_roster").select("name,name_zh,vehicle_id").eq("active", true).not("vehicle_id", "is", null).order("name"),
   ]);
 
+  // 기사 관리의 소속 기사 명단(근무 중)을 우선 표시하고, 없으면 차량에 적어둔 기사 이름(중국어는 한국어로)
+  const rosterOf = new Map<string, string[]>();
+  for (const r of roster ?? []) rosterOf.set(r.vehicle_id, [...(rosterOf.get(r.vehicle_id) ?? []), r.name_zh ? `${r.name} (${r.name_zh})` : r.name]);
+  const vehicles = vehiclesRaw?.map((v) => ({ ...v, driver_name: rosterOf.get(v.id)?.join(", ") ?? ko(v.driver_name) }));
+  const drivers = driversRaw?.map((d) => ({ ...d, name: ko(d.name) }));
   const run = runs?.find((r) => r.id === sp.run) ?? runs?.find((r) => r.status === "confirmed") ?? runs?.[0];
   const { data: assignmentsRaw } = run
     ? await supabase
         .from("dispatch_assignments")
-        .select("id,booking_id,vehicle_id,driver_id,seq,ready_at,deadhead_km,deadhead_min,unassigned_reason,fare,bookings(id,booking_no,product_name,customer_name,customer_phone,pax,pickup_at,duration_min,pickup_address,dropoff_address,flight_no,memo,pickup_lat,pickup_place,dropoff_place,vehicle_class,wait_min,trip_type,dropoff_lat,pickup_geo,dropoff_geo,source)")
+        .select("id,booking_id,vehicle_id,driver_id,seq,ready_at,deadhead_km,deadhead_min,unassigned_reason,fare,bookings(id,booking_no,product_name,customer_name,customer_phone,pax,pickup_at,duration_min,pickup_address,dropoff_address,flight_no,memo,pickup_lat,pickup_place,dropoff_place,vehicle_class,wait_min,trip_type,dropoff_lat,pickup_geo,dropoff_geo,source,fare,raw)")
         .eq("run_id", run.id)
     : { data: [] };
   const assignments = (assignmentsRaw ?? []) as unknown as Assignment[];
@@ -88,16 +101,30 @@ export default async function DispatchPage({
     return d ? `${d.name} · ${d.phone}` : driverNameOfVehicle.get(vid) ?? null;
   };
   const usedVehicleIds: string[] = run?.options?.vehicleIds ?? (vehicles ?? []).map((v) => v.id);
-  const routes = usedVehicleIds.map((vid) => ({
+  const unsortedRoutes = usedVehicleIds.map((vid) => ({
     vehicleId: vid,
-    items: assignments.filter((a) => a.vehicle_id === vid).sort(byPickup),
+    // 기사 자체 콜은 외부 콜 메뉴에서 따로 정리하므로 차량 동선·콜 수에서 뺀다
+    items: assignments.filter((a) => a.vehicle_id === vid && a.bookings.source !== OWN_CALL_SOURCE).sort(byPickup),
   }));
+  // 차량별 배차는 항상 차량 번호순
+  const plateOf = new Map((vehicles ?? []).map((v) => [v.id, v.plate_number as string]));
+  const routes = [...unsortedRoutes].sort((a, b) =>
+    (plateOf.get(a.vehicleId) ?? "~").localeCompare(plateOf.get(b.vehicleId) ?? "~", "ko", { numeric: true }),
+  );
   const ownCalls = assignments.filter((a) => a.bookings.source === OWN_CALL_SOURCE).sort(byPickup);
   const external = assignments.filter((a) => !a.vehicle_id && a.unassigned_reason === "EXTERNAL").sort(byPickup);
   const unassigned = assignments.filter((a) => !a.vehicle_id && a.unassigned_reason !== "EXTERNAL").sort(byPickup);
   const maxCalls: number = run?.options?.maxCallsPerVehicle ?? 4;
   const summary = run?.summary ?? {};
   const editable = run?.status === "draft";
+  // 예약 옮기기는 초안·확정 모두 가능 (확정본을 고치면 정산에 바로 반영)
+  const movable = !!run;
+  const countOf = new Map(routes.map((r) => [r.vehicleId, r.items.length]));
+  // 차량 선택 목록: 번호 · 기사 · 현재 콜 수
+  const vehicleOptions = (vehicles ?? []).map((v) => ({
+    id: v.id,
+    label: `${v.plate_number.slice(-4)} ${driverNameOfVehicle.get(v.id) ?? driverOfVehicle.get(v.id)?.name ?? ""} (${countOf.get(v.id) ?? 0}콜)`.replace(/\s+/g, " "),
+  }));
 
   const reasonGroups = new Map<string, Assignment[]>();
   for (const u of unassigned) {
@@ -109,7 +136,10 @@ export default async function DispatchPage({
     `[${date} 배차 불가 ${unassigned.length}건]`,
     ...[...reasonGroups].flatMap(([reason, list]) => [
       `■ ${reason} (${list.length}건)`,
-      ...list.map((u) => `- ${fmtTime(u.bookings.pickup_at)} ${tag(u.bookings)}${u.bookings.booking_no ?? ""} ${u.bookings.customer_name ?? ""} ${u.bookings.pax}명 ${u.bookings.vehicle_class ?? ""} / ${place(u.bookings.pickup_address, u.bookings.pickup_place)} → ${place(u.bookings.dropoff_address, u.bookings.dropoff_place)}`),
+      ...list.map((u) => {
+        const c = splitContact(u.bookings.customer_phone, u.bookings.memo);
+        return `- ${fmtTime(u.bookings.pickup_at)} ${tag(u.bookings)}${u.bookings.booking_no ?? ""} ${u.bookings.customer_name ?? ""} ${u.bookings.pax}명 ${u.bookings.vehicle_class ?? ""} / ${place(u.bookings.pickup_address, u.bookings.pickup_place)} → ${place(u.bookings.dropoff_address, u.bookings.dropoff_place)}${c.contact ? `\n   연락처: ${c.contact}` : ""}`;
+      }),
     ]),
     summary.extraVehiclesNeeded ? `※ 모두 소화하려면 차량 약 ${summary.extraVehiclesNeeded}대 추가 필요` : "",
   ].filter(Boolean).join("\n");
@@ -119,7 +149,11 @@ export default async function DispatchPage({
     .map((r) => {
       return [
         `[${vehicleName.get(r.vehicleId) ?? "차량"}] ${driverLabel(r.vehicleId)?.replace(" · ", " ") ?? "기사 미지정"}`,
-        ...r.items.map((a, i) => `${i + 1}. ${fmtTime(a.bookings.pickup_at)} ${tag(a.bookings)}${a.bookings.vehicle_class ?? a.bookings.product_name ?? ""} ${a.bookings.booking_no ?? ""} ${a.bookings.customer_name ?? ""}(${a.bookings.pax}명) ${a.bookings.customer_phone ?? ""}\n   ${place(a.bookings.pickup_address, a.bookings.pickup_place)} → ${place(a.bookings.dropoff_address, a.bookings.dropoff_place)}${a.bookings.flight_no ? ` ✈${a.bookings.flight_no}` : ""}${a.bookings.memo ? `\n   메모: ${a.bookings.memo}` : ""}`),
+        ...r.items.map((a, i) => {
+          // 손님 연락처: 전화번호 + 메모에 적힌 메신저(WHATSAPP·WECHAT·KAKAO 등). 메모에서는 메신저를 뺀다
+          const c = splitContact(a.bookings.customer_phone, a.bookings.memo);
+          return `${i + 1}. ${fmtTime(a.bookings.pickup_at)} ${tag(a.bookings)}${a.bookings.vehicle_class ?? a.bookings.product_name ?? ""} ${a.bookings.booking_no ?? ""} ${a.bookings.customer_name ?? ""}(${a.bookings.pax}명)\n   ${place(a.bookings.pickup_address, a.bookings.pickup_place)} → ${place(a.bookings.dropoff_address, a.bookings.dropoff_place)}${a.bookings.flight_no ? ` ✈${a.bookings.flight_no}` : ""}${c.contact ? `\n   연락처: ${c.contact}` : ""}${c.memo ? `\n   메모: ${c.memo}` : ""}`;
+        }),
       ].join("\n");
     })
     .join("\n\n");
@@ -142,11 +176,14 @@ export default async function DispatchPage({
             {!!noCoordCount && <span className="ml-2 text-amber-700">(위치 미확인 {noCoordCount}건 — 자동 배차 시 주소로 위치를 찾습니다)</span>}
           </div>
         </form>
-        {!!bookingCount && (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
-            이 날짜 일정 전체 삭제: <DeleteDateButton date={date} count={bookingCount} />
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+          이 날짜 KKday 예약: <DeleteDateBookingsButton key={date} date={date} count={kkdayCount ?? 0} />
+          <span className="text-xs text-gray-500">외부에서 받은 콜은 남습니다. 확정된 배차가 있으면 확정 해제 후 삭제할 수 있습니다.</span>
+        </div>
+
+        <SheetApply key={date} date={date} />
+
+        <KkdayFileUpload date={date} />
 
         <form action={runDispatch} className="space-y-3 border-t border-gray-100 pt-4">
           <input type="hidden" name="date" value={date} />
@@ -156,6 +193,7 @@ export default async function DispatchPage({
               <label key={v.id} className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-1.5 text-sm">
                 <input type="checkbox" name="vehicle" value={v.id} defaultChecked={usedVehicleIds.includes(v.id)} />
                 {v.plate_number} <span className="text-gray-400">{v.grade ?? "이코노미"} {v.seats}인승</span>
+                {v.jiip && <span className="badge bg-violet-100 text-violet-800">지입기사</span>}
                 {!driverOfVehicle.get(v.id) && (v.driver_name
                   ? <span className="text-xs text-gray-500">{v.driver_name}</span>
                   : <span className="text-xs text-amber-600">기사없음</span>)}
@@ -163,7 +201,31 @@ export default async function DispatchPage({
             ))}
             {!vehicles?.length && <Link href="/admin/vehicles" className="text-sm text-blue-600">차량을 먼저 등록하세요 →</Link>}
           </div>
-          <SubmitButton pendingText="배차 계산 중...">{run ? "다시 자동 배차" : "자동 배차 실행"}</SubmitButton>
+          <div className="flex flex-wrap items-center gap-4 text-sm">
+            <label className="flex items-center gap-2">
+              차량당 최대 콜
+              <input name="maxCalls" type="number" min={1} max={20} defaultValue={maxCalls} className="input !w-20 !py-1" />
+            </label>
+            <label className="flex items-center gap-2" title="끄면 실제 운영처럼 인원수만 보고 배정합니다 (스타리아 9인승이 컴포트·10인승 예약도 운행)">
+              <input type="checkbox" name="strictClass" defaultChecked={run?.options?.strictClass === true} />
+              차급(컴포트·인승) 엄격 적용
+            </label>
+            <label className="flex items-center gap-2" title="첫 콜이 08:00 전인 차량은 20:00 이후 콜을 받지 않음. 불가피하면 11~18시 사이 3시간 이상 비는 경우만 허용">
+              <input type="checkbox" name="fatigue" defaultChecked={run?.options?.fatigue !== false} />
+              기사 피로 고려 (새벽 시작이면 밤늦은 콜 제외)
+            </label>
+            <label className="flex items-center gap-2" title="전날 마지막 콜이 끝난 뒤 8시간 이상 쉬고 시작, 전날 콜이 많았던 기사는 덜·적었던 기사는 더 배정, 같은 날 한 차량에 몰리지 않게">
+              <input type="checkbox" name="prevDay" defaultChecked={run?.options?.prevDay !== false} />
+              전날 근무 반영·공평 배분
+            </label>
+            <label className="flex items-center gap-2" title="17~19시에는 이동·운행 시간을 1.5배로 보고 콜 사이 여유를 15분 더 둠">
+              <input type="checkbox" name="rush" defaultChecked={run?.options?.rush !== false} />
+              퇴근 정체(17~19시) 여유
+            </label>
+          </div>
+          <SubmitButton pendingText="처리 중...">{run ? "다시 자동 배차" : "자동 배차 실행"}</SubmitButton>
+          <SubmitButton className="btn-secondary ml-2" pendingText="처리 중..." formAction={unassignAll}>모든 예약 배차 해제</SubmitButton>
+          <span className="ml-2 text-xs text-gray-500">모든 예약을 배차 해제 칸으로 옮겨 한 건씩 직접 배차합니다 (외부에서 받은 콜은 그 차량에 그대로).</span>
           {run?.status === "confirmed" && <span className="ml-3 text-xs text-gray-500">다시 배차하면 새 초안이 만들어지고, 확정본은 새 초안을 확정할 때까지 유지됩니다.</span>}
         </form>
       </div>
@@ -178,14 +240,34 @@ export default async function DispatchPage({
             <input type="hidden" name="assignmentId" value={conflict.id} />
             <input type="hidden" name="vehicleId" value={sp.to} />
             <input type="hidden" name="force" value="1" />
+            {sp.anchor === "unassigned" && <input type="hidden" name="anchor" value="unassigned" />}
             <SubmitButton className="btn-danger">강제 적용</SubmitButton>
-            <Link href={`/admin/dispatch?date=${date}&run=${run?.id}`} className="btn-secondary">취소</Link>
+            <Link href={`/admin/dispatch?date=${date}&run=${run?.id}${sp.anchor === "unassigned" ? "#unassigned" : ""}`} className="btn-secondary">취소</Link>
           </form>
         </div>
       )}
 
+      {sp.msg && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{sp.msg}</p>}
+
       {run && (
         <>
+          {/* 체크한 예약을 한 번에 옮기기 (각 표의 체크박스가 이 폼에 연결됨) */}
+          <form id="bulk-move" action={moveSelected} className="card flex flex-wrap items-center gap-3 text-sm">
+            <input type="hidden" name="runId" value={run.id} />
+            <input type="hidden" name="date" value={date} />
+            <b>예약 재배차</b>
+            <span className="text-gray-500">아래 표에서 예약을 체크한 뒤</span>
+            <select name="vehicleId" className="input !w-56 !py-1" defaultValue="">
+              <option value="">배차 해제 (미배정으로)</option>
+              <option value="__external">외부콜</option>
+              {vehicleOptions.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+            </select>
+            <SubmitButton className="btn !py-1" pendingText="옮기는 중...">선택한 예약 옮기기</SubmitButton>
+            <span className="text-xs text-gray-500">
+              한 건은 각 줄의 &quot;차량 변경&quot;으로도 옮길 수 있습니다.{run.status === "confirmed" ? " 확정된 배차를 옮기면 차량별 월정산에 바로 반영됩니다." : ""}
+            </span>
+          </form>
+
           <div className="card flex flex-wrap items-center gap-6">
             <div>
               <span className={`badge ${run.status === "confirmed" ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-700"}`}>
@@ -215,9 +297,18 @@ export default async function DispatchPage({
             </div>
           </div>
 
+          {/* 외부콜은 항상 맨 위 */}
+          {external.length > 0 && (
+            <div className="card">
+              <h2 className="mb-2 font-semibold">
+                외부(타업체) 배차 ({external.length}건 · {won(external.reduce((s, a) => s + (a.fare ?? 0), 0))})
+              </h2>
+              <AssignmentTable items={external} editable={movable} vehicleOptions={vehicleOptions} showReason />
+            </div>
+          )}
           {unassigned.length > 0 && (
-            <div className="card border-red-200">
-              <h2 className="mb-2 font-semibold text-red-700">배차 불가 요약 ({unassigned.length}건)</h2>
+            <div id="unassigned" className="card scroll-mt-4 border-red-200">
+              <h2 className="mb-2 font-semibold text-red-700">배차 해제·배차 불가 ({unassigned.length}건)</h2>
               <ul className="mb-3 space-y-1 text-sm">
                 {[...reasonGroups].map(([reason, list]) => (
                   <li key={reason}><b>{reason}</b>: {list.length}건</li>
@@ -226,36 +317,17 @@ export default async function DispatchPage({
                   <li className="text-red-700">→ 모두 소화하려면 차량 약 <b>{summary.extraVehiclesNeeded}대</b>가 더 필요합니다.</li>
                 )}
               </ul>
-              <AssignmentTable items={unassigned} vehicles={vehicles ?? []} editable={editable} showReason />
+              <AssignmentTable items={unassigned} editable={movable} vehicleOptions={vehicleOptions} showReason />
               <CopyBox title="배차 불가 요약 복사 (카톡 전달용)" text={unassignedText} />
             </div>
           )}
 
-          {external.length > 0 && (
-            <div className="card">
-              <h2 className="mb-2 font-semibold">
-                외부(타업체) 배차 ({external.length}건 · {won(external.reduce((s, a) => s + (a.fare ?? 0), 0))})
-              </h2>
-              <AssignmentTable items={external} vehicles={vehicles ?? []} editable={editable} showReason />
-            </div>
-          )}
 
           {ownCalls.length > 0 && (
-            <div className="card border-violet-200">
-              <h2 className="mb-1 font-semibold text-violet-800">기사 자체 콜 ({ownCalls.length}건)</h2>
-              <p className="mb-2 text-xs text-gray-500">
-                기사님이 외부에서 직접 받아온 콜입니다. 해당 차량에 고정되어 자동 배차 때 다른 예약이 이 시간을 피해 배정되며, 기사 정산에는 포함되지 않습니다.
-              </p>
-              <ul className="space-y-1 text-sm">
-                {ownCalls.map((a) => (
-                  <li key={a.id} className="flex flex-wrap gap-2">
-                    <span className="w-12 font-semibold">{a.bookings.pickup_at ? fmtTime(a.bookings.pickup_at) : "시간?"}</span>
-                    <span className="w-40 text-gray-600">{a.vehicle_id ? `${vehicleName.get(a.vehicle_id)?.split(" ")[0] ?? ""} ${driverLabel(a.vehicle_id) ?? ""}` : "미배정"}</span>
-                    <span>{a.bookings.memo}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <p className="text-sm text-gray-500">
+              기사 자체 콜 {ownCalls.length}건은 차량 동선에서 뺐습니다 ·{" "}
+              <a className="text-violet-700 underline" href={`/admin/external-calls?month=${date.slice(0, 7)}`}>외부 콜 메뉴에서 보기</a>
+            </p>
           )}
 
           <div className="space-y-4">
@@ -272,7 +344,7 @@ export default async function DispatchPage({
                     <span className="ml-auto text-sm text-gray-500">{d ?? "기사 미지정"}</span>
                   </div>
                   {r.items.length ? (
-                    <AssignmentTable items={r.items} vehicles={vehicles ?? []} editable={editable} />
+                    <AssignmentTable items={r.items} editable={movable} vehicleOptions={vehicleOptions} />
                   ) : (
                     <p className="text-sm text-gray-400">배차 없음</p>
                   )}
@@ -284,6 +356,75 @@ export default async function DispatchPage({
           {routeText && <CopyBox title="기사별 배차표 복사 (카톡 전달용)" text={routeText} />}
         </>
       )}
+
+      {/* 외부에서 받은 콜(기사 자체 콜) 직접 입력: 차량 동선과 따로, 정산에서는 별도 수금 */}
+      <div id="own-calls" className="card space-y-3">
+        <h2 className="font-semibold">외부에서 받은 콜 직접 입력 ({ownCalls.length}건)</h2>
+        <p className="text-xs text-gray-500">
+          기사가 따로 받은 콜입니다. 차량 동선·콜 수에는 넣지 않고, 배차 확정을 누르면 외부 콜 메뉴의 &quot;외부에서 받은 콜&quot;과 차량별 월정산(별도 수금)에 들어갑니다 (확정 전에는 반영되지 않습니다).
+          금액을 비우면 기본 차감액, 적으면 그 금액(전세·투어 등)으로 처리됩니다.
+        </p>
+        {ownCalls.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr><th>시간</th><th>차량</th><th>기사</th><th>내용</th><th className="text-right">금액</th><th /></tr>
+              </thead>
+              <tbody>
+                {ownCalls.map((a) => {
+                  const who = a.bookings.raw?.["기사"] ?? "";
+                  return (
+                    <tr key={a.id}>
+                      <td className="whitespace-nowrap">{fmtTime(a.bookings.pickup_at)}</td>
+                      <td className="whitespace-nowrap">{(vehicles ?? []).find((v) => v.id === a.vehicle_id)?.plate_number ?? "-"}</td>
+                      <td>{ko(who.replace(/\d{4}/g, "").trim()) || driverLabel(a.vehicle_id ?? "") || "-"}</td>
+                      <td>{a.bookings.raw?.["내용"] ?? a.bookings.memo ?? ""}</td>
+                      <td className="text-right">{a.bookings.fare ? won(a.bookings.fare) : "기본"}</td>
+                      <td>
+                        <form action={deleteOwnCall}>
+                          <input type="hidden" name="bookingId" value={a.booking_id} />
+                          <input type="hidden" name="date" value={date} />
+                          <SubmitButton className="btn-secondary !px-2 !py-1 text-xs text-red-600" pendingText="...">삭제</SubmitButton>
+                        </form>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <form action={addOwnCall} className="flex flex-wrap items-end gap-2 border-t border-gray-100 pt-3 text-sm">
+          <input type="hidden" name="date" value={date} />
+          {run && <input type="hidden" name="runId" value={run.id} />}
+          <div>
+            <label className="label">차량</label>
+            <select name="vehicleId" required className="input !w-48" defaultValue="">
+              <option value="" disabled>차량 선택</option>
+              {(vehicles ?? []).map((v) => (
+                <option key={v.id} value={v.id}>{v.plate_number}{v.driver_name ? ` ${v.driver_name}` : ""}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">기사 이름</label>
+            <input name="driverName" placeholder="비우면 차량 기사" className="input !w-32" />
+          </div>
+          <div>
+            <label className="label">예약 시간</label>
+            <input name="time" type="time" required className="input !w-32" />
+          </div>
+          <div>
+            <label className="label">내용 (선택)</label>
+            <input name="content" placeholder="예: 투어, 샌딩" className="input !w-36" />
+          </div>
+          <div>
+            <label className="label">금액 (선택)</label>
+            <input name="amount" inputMode="numeric" placeholder="기본 차감액" className="input !w-28 text-right" />
+          </div>
+          <SubmitButton pendingText="저장 중...">추가</SubmitButton>
+        </form>
+      </div>
     </div>
   );
 }
@@ -299,13 +440,13 @@ function Stat({ label, value, danger }: { label: string; value: React.ReactNode;
 
 function AssignmentTable({
   items,
-  vehicles,
   editable,
+  vehicleOptions,
   showReason,
 }: {
   items: Assignment[];
-  vehicles: { id: string; plate_number: string; seats: number }[];
   editable: boolean;
+  vehicleOptions: { id: string; label: string }[];
   showReason?: boolean;
 }) {
   return (
@@ -313,6 +454,7 @@ function AssignmentTable({
       <table className="table">
         <thead>
           <tr>
+            {editable && <th className="w-8" />}
             <th>픽업</th>
             <th>예약</th>
             <th>동선</th>
@@ -331,6 +473,9 @@ function AssignmentTable({
               a.ready_at && b.pickup_at ? Math.round((new Date(b.pickup_at).getTime() - new Date(a.ready_at).getTime()) / 60000) : null;
             return (
               <tr key={a.id}>
+                {editable && (
+                  <td><input type="checkbox" name="sel" value={a.id} form="bulk-move" aria-label="재배차할 예약 선택" /></td>
+                )}
                 <td className="whitespace-nowrap">
                   <div className="font-semibold">{fmtTime(b.pickup_at)}</div>
                   <div className="text-xs text-gray-500">{b.wait_min ? `대기 ~${b.wait_min}분` : b.duration_min ? `${b.duration_min}분` : ""}</div>
@@ -350,7 +495,15 @@ function AssignmentTable({
                 </td>
                 <td className="text-xs whitespace-nowrap">
                   {a.unassigned_reason === "EXTERNAL" ? (
-                    <span className="text-gray-700">{won(a.fare)}</span>
+                    editable ? (
+                      <form action={setExternalFare} className="flex items-center gap-1">
+                        <input type="hidden" name="assignmentId" value={a.id} />
+                        <input name="fare" type="number" step="1000" min={0} defaultValue={a.fare} className="input !w-24 !py-1 text-right text-xs" aria-label="외부콜 금액" />
+                        <SubmitButton className="btn-secondary !px-2 !py-1 text-xs" pendingText="...">금액 저장</SubmitButton>
+                      </form>
+                    ) : (
+                      <span className="text-gray-700">{won(a.fare)}</span>
+                    )
                   ) : showReason ? (
                     <span className="text-red-600">{reasonLabel(a.unassigned_reason)}</span>
                   ) : (
@@ -368,10 +521,13 @@ function AssignmentTable({
                   <td>
                     <form action={moveAssignment} className="flex gap-1">
                       <input type="hidden" name="assignmentId" value={a.id} />
-                      <select name="vehicleId" defaultValue={a.vehicle_id ?? ""} className="input !w-32 !py-1 text-xs">
+                      {/* 배차 해제 칸에서 한 건씩 배차할 때는 옮긴 뒤에도 그 칸으로 돌아온다 */}
+                      {showReason && <input type="hidden" name="anchor" value="unassigned" />}
+                      <select name="vehicleId" defaultValue={a.unassigned_reason === "EXTERNAL" ? "__external" : a.vehicle_id ?? ""} className="input !w-44 !py-1 text-xs">
                         <option value="">배차 해제</option>
-                        {vehicles.map((v) => (
-                          <option key={v.id} value={v.id}>{v.plate_number}</option>
+                        <option value="__external">외부콜</option>
+                        {vehicleOptions.map((v) => (
+                          <option key={v.id} value={v.id}>{v.label}</option>
                         ))}
                       </select>
                       <SubmitButton className="btn-secondary !px-2 !py-1 text-xs" pendingText="...">이동</SubmitButton>

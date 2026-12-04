@@ -27,7 +27,7 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={onSubmit} className="card w-full max-w-sm space-y-4">
-        <h1 className="text-xl font-bold">렌트카 배차 관리 로그인</h1>
+        <h1 className="text-xl font-bold">(주)우정렌트카 공항 샌딩 픽업</h1>
         <div>
           <label className="label" htmlFor="email">이메일</label>
           <input id="email" name="email" type="email" required className="input" autoComplete="email" />
@@ -40,6 +40,12 @@ export default function LoginPage() {
         <button className="btn w-full" disabled={loading}>{loading ? "로그인 중..." : "로그인"}</button>
         <p className="text-center text-sm text-gray-500">
           기사님이신가요? <Link href="/signup" className="text-blue-600 hover:underline">기사 회원가입</Link>
+        </p>
+        <p className="text-center text-sm text-gray-500">
+          배차·차량 관리 직원이신가요? <Link href="/signup/staff" className="text-blue-600 hover:underline">직원 회원가입</Link>
+        </p>
+        <p className="text-center text-sm text-gray-500">
+          관리자 모드 회원이신가요? <Link href="/signup/manager" className="text-blue-600 hover:underline">관리자 회원가입</Link>
         </p>
       </form>
     </main>

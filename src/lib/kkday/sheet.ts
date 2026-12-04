@@ -71,10 +71,16 @@ export function isCancelledCell(c: Cell): boolean {
   return /取消|취소|cancel/i.test(s) || /\d+(\.\d+)?\s*%/.test(s);
 }
 
-/** "金基峰9763" → 차량 배차, "55000" → 외부 콜, 빈칸 → null */
+/** 기사 칸에 차량 대신 적힌 메모 (불만·지각 등) */
+export function isDriverNote(c: Cell): boolean {
+  const s = String(c ?? "").trim();
+  return !!s && !/\d{4}/.test(s) && /投诉|지각|불만|컴플레인|complain|迟到|晚到/i.test(s);
+}
+
+/** "金基峰9763" → 차량 배차, "55000" → 외부 콜, 빈칸·메모 → null */
 export function parseDriverCell(c: Cell): SheetDriver | null {
   const s = String(c ?? "").trim();
-  if (!s) return null;
+  if (!s || isDriverNote(s)) return null;
   const amount = s.replace(/[,\s원₩]/g, "");
   if (/^\d+$/.test(amount) && Number(amount) >= 1000) return { kind: "external", fare: Number(amount), label: s };
   const m = s.match(/^(.*?)\s*(?<!\d)(\d{4})$/);
@@ -158,11 +164,15 @@ function text(c: Cell): string | null {
 /** 기사 칸 아래의 메모 중 콜이 아닌 것 (휴무, 차량점검 등) */
 export type DriverNote = { date: string; driver: string; text: string };
 
+/** 굿리뷰: 기사 칸 아래(입금 줄 밑)에 적힌 예약번호 = 그 기사가 그 예약으로 굿리뷰를 받음 */
+export type GoodReview = { date: string; driver: string; bookingNo: string };
+
 export type SheetParseResult = {
   bookings: SheetBooking[];
   /** 기사 자체 콜 */
   ownCalls: SheetBooking[];
   notes: DriverNote[];
+  reviews: GoodReview[];
   /** 예약처럼 보이지만 시간을 읽지 못해 빠진 행 (화면에서 확인용) */
   unparsed: { rowIndex: number; text: string }[];
   /** 기사 칸에 취소 표시가 있는 예약 (전산에 있으면 지운다) */
@@ -215,7 +225,8 @@ function parseBookingRow(row: Cell[], r: number, pickupAt: string, headers: Cell
   const tail = parseTail(row, tailFrom);
   if (tail.pax <= 0) warnings.push("인원을 인식하지 못해 1명으로 처리했습니다");
   const sheetDriver = parseDriverCell(row[c.driver]);
-  if (!sheetDriver) warnings.push("기사가 비어 있어 미배정으로 둡니다");
+  const driverNote = isDriverNote(row[c.driver]) ? `기사 칸 메모: ${text(row[c.driver])}` : null;
+  if (!sheetDriver) warnings.push(driverNote ? `${driverNote} (차량을 알 수 없어 미배정)` : "기사가 비어 있어 미배정으로 둡니다");
   const foreignText = foreign ? row.slice(c.useTime + 1, tailFrom).map(text).filter(Boolean).join(" / ") : null;
   const vehicleClass = foreign ? null : vehicleClassOf(get(c.vehicleModel));
 
@@ -240,7 +251,7 @@ function parseBookingRow(row: Cell[], r: number, pickupAt: string, headers: Cell
     pickupPlace: toAirport ? place : airportLabel,
     dropoffPlace: toAirport ? airportLabel : place,
     flightNo: get(c.flight),
-    memo: [sourceLabel, foreignText, tail.extra, ...tail.notes].filter(Boolean).join(" / ") || null,
+    memo: [driverNote, sourceLabel, foreignText, tail.extra, ...tail.notes].filter(Boolean).join(" / ") || null,
     fare: null,
     tripType,
     vehicleClass,
@@ -302,8 +313,8 @@ export function parseDispatchSheet(rows: Cell[][], headerRow: number): SheetPars
     }
   }
 
-  const own = date && gridHeader >= 0 ? parseOwnCalls(rows, gridHeader, date) : { calls: [], notes: [] };
-  return { bookings, ownCalls: own.calls, notes: own.notes, unparsed, cancelled, skipped };
+  const own = date && gridHeader >= 0 ? parseOwnCalls(rows, gridHeader, date) : { calls: [], notes: [], reviews: [] };
+  return { bookings, ownCalls: own.calls, notes: own.notes, reviews: own.reviews, unparsed, cancelled, skipped };
 }
 
 // ─────────────────────────────────────────────
@@ -372,7 +383,10 @@ export function parseOwnCallText(text: string): {
     durationMin = (toMin(endTime) - toMin(time) + 1440) % 1440 || null;
   }
   const charter = /包车|包車|전세|대절/.test(text);
-  const charterFare = charter ? Number(text.match(/\d{4,}/)?.[0] ?? 0) || null : null;
+  // 금액: 전세는 4자리 이상 숫자, 그 외에도 80000·100,000 처럼 1만 이상 숫자가 있으면 그 콜의 금액
+  const money = text.match(/(?<![\d:：.])(\d{1,3}(?:,\d{3})+|\d{5,})(?![\d:：])/)?.[1];
+  const amount = money ? Number(money.replace(/,/g, "")) : 0;
+  const charterFare = (amount >= 10000 ? amount : charter ? Number(text.match(/\d{4,}/)?.[0] ?? 0) : 0) || null;
   const terminal = text.match(/T\s*([12])(?![0-9])/i)?.[1];
   const iata = /金浦|김포|GMP/i.test(text) ? "GMP" : /仁川|인천|ICN|机场|機場|공항/i.test(text) || terminal ? "ICN" : null;
   const sending = /送|샌딩|(^|[^A-Za-z])S([^A-Za-z]|$)/.test(text);
@@ -399,10 +413,11 @@ export function parseOwnCallText(text: string): {
 }
 
 /** 표 아래 기사별 칸을 읽어 기사 자체 콜과 메모로 나눈다 */
-export function parseOwnCalls(rows: Cell[][], header: number, date: string): { calls: SheetBooking[]; notes: DriverNote[] } {
-  if (header < 0) return { calls: [], notes: [] };
+export function parseOwnCalls(rows: Cell[][], header: number, date: string): { calls: SheetBooking[]; notes: DriverNote[]; reviews: GoodReview[] } {
+  if (header < 0) return { calls: [], notes: [], reviews: [] };
   const calls: SheetBooking[] = [];
   const notes: DriverNote[] = [];
+  const reviews: GoodReview[] = [];
   const hdr = rows[header] ?? [];
   for (let j = 1; j < hdr.length; j++) {
     const label = String(hdr[j] ?? "").trim();
@@ -417,7 +432,13 @@ export function parseOwnCalls(rows: Cell[][], header: number, date: string): { c
     let n = 0;
     for (const { r, text: raw } of cells) {
       const t = raw.replace(/\s+/g, " ").trim();
-      if (/입금/.test(t) || BOOKING_REF.test(t)) continue; // 입금 확인, 후기 받은 예약번호 등
+      // 예약번호만 적힌 칸(여러 개면 줄바꿈·쉼표로 구분) = 굿리뷰
+      const refs = raw.split(/[\s,，/]+/).filter(Boolean);
+      if (refs.length && refs.every((x) => BOOKING_REF.test(x))) {
+        for (const x of refs) reviews.push({ date, driver: label, bookingNo: x.toUpperCase() });
+        continue;
+      }
+      if (/입금/.test(t)) continue; // 입금 확인
       const info = parseOwnCallText(t);
       if (!info.time && info.charterFare == null) {
         notes.push({ date, driver: label, text: t });
@@ -467,5 +488,5 @@ export function parseOwnCalls(rows: Cell[][], header: number, date: string): { c
       });
     }
   }
-  return { calls, notes };
+  return { calls, notes, reviews };
 }

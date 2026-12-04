@@ -1,4 +1,5 @@
 "use client";
+import { ko } from "@/lib/ko";
 import Link from "next/link";
 import Papa from "papaparse";
 import { useMemo, useState, useTransition } from "react";
@@ -142,7 +143,7 @@ export function UploadClient() {
     setBatch(items);
     startTransition(async () => {
       for (const [i, t] of dispatchTabs.entries()) {
-        const result = await importSheetDispatch(`${base} [${t.name}]`, [...t.parsed.bookings, ...t.parsed.ownCalls], t.parsed.cancelled.map((x) => x.bookingNo));
+        const result = await importSheetDispatch(`${base} [${t.name}]`, [...t.parsed.bookings, ...t.parsed.ownCalls], t.parsed.cancelled.map((x) => x.bookingNo), { reviews: t.parsed.reviews });
         items[i] = { ...items[i], result };
         setBatch([...items]);
       }
@@ -160,7 +161,7 @@ export function UploadClient() {
 
   function onSave() {
     startTransition(async () => {
-      if (dispatchSheet) setSheetResult(await importSheetDispatch(filename, [...dispatchSheet.bookings, ...dispatchSheet.ownCalls], dispatchSheet.cancelled.map((x) => x.bookingNo)));
+      if (dispatchSheet) setSheetResult(await importSheetDispatch(filename, [...dispatchSheet.bookings, ...dispatchSheet.ownCalls], dispatchSheet.cancelled.map((x) => x.bookingNo), { reviews: dispatchSheet.reviews }));
       else setResult(await saveBookings(filename, parsed));
     });
   }
@@ -215,7 +216,7 @@ export function UploadClient() {
                     <span className="inline-block w-20">{b.sheet}</span>
                     {b.date && <Link href={`/admin/dispatch?date=${b.date}`} className="mr-2 text-blue-700 underline">{b.date}</Link>}
                     {!b.result ? <span className="text-gray-400">대기</span>
-                      : b.result.ok ? <span className="text-green-700">예약 {b.result.count}건 · 배차 {b.result.assigned} · 외부 {b.result.external} · 자체 콜 {b.result.ownCalls}{b.result.vehiclesCreated.length ? ` · 새 차량 ${b.result.vehiclesCreated.join(", ")}` : ""}</span>
+                      : b.result.ok ? <span className="text-green-700">예약 {b.result.count}건 · 배차 {b.result.assigned} · 외부 {b.result.external} · 자체 콜 {b.result.ownCalls}{b.result.review.total ? ` · 굿리뷰 ${b.result.review.applied.length}` : ""}{b.result.unmatchedVehicles.length ? ` · 목록에 없는 차량 ${b.result.unmatchedVehicles.map((x) => ko(x)).join(", ")}(미배정)` : ""}</span>
                       : <span className="text-red-600">{b.result.error}</span>}
                   </li>
                 ))}
@@ -231,7 +232,7 @@ export function UploadClient() {
           <b>배차 시트</b>(기사 칸 포함) 형식으로 인식했습니다. 예약 {dispatchSheet.bookings.length}건
           {dispatchSheet.skipped > 0 && <>, 표 아래 메모 등 {dispatchSheet.skipped}행은 제외</>}.
           <ul className="mt-2 list-disc space-y-0.5 pl-5">
-            <li>차량 배차 {sheetStats.assigned}건 · 차량 {sheetStats.vehicles.length}대: {sheetStats.vehicles.join(", ")}</li>
+            <li>차량 배차 {sheetStats.assigned}건 · 차량 {sheetStats.vehicles.length}대: {sheetStats.vehicles.map((x) => ko(x)).join(", ")}</li>
             <li>외부(타업체) 배차 {sheetStats.external}건 (기사 칸에 금액만 있는 건)</li>
             {sheetStats.empty > 0 && <li className="text-amber-700">기사 칸이 빈 건 {sheetStats.empty}건은 미배정으로 둡니다</li>}
             <li>
@@ -240,7 +241,7 @@ export function UploadClient() {
                 <ul className="mt-1 list-none space-y-0.5 pl-0 text-xs">
                   {dispatchSheet.ownCalls.map((c) => (
                     <li key={c.bookingNo}>
-                      <b className="inline-block w-24">{c.sheetDriver?.label}</b>
+                      <b className="inline-block w-24">{ko(c.sheetDriver?.label)}</b>
                       <span className="inline-block w-12">{c.pickupAt?.slice(11, 16) ?? "시간?"}</span>
                       {c.tripType && <span className="mr-1 text-violet-700">[{c.tripType}]</span>}
                       {c.memo}
@@ -266,7 +267,7 @@ export function UploadClient() {
             )}
           </ul>
           <p className="mt-2">
-            저장하면 예약을 등록하고, 차량번호 뒤 4자리로 등록 차량을 찾아(없으면 새로 등록) <b>시트와 똑같이 배차를 확정</b>합니다.
+            저장하면 예약을 등록하고, 차량번호 뒤 4자리로 등록 차량을 찾아(차량 목록은 고치지 않음, 없는 차량의 건은 미배정) <b>시트와 똑같이 배차를 확정</b>합니다.
           </p>
         </div>
       )}
@@ -329,10 +330,17 @@ export function UploadClient() {
               <div className="rounded-lg bg-green-50 p-3 text-sm text-green-800">
                 예약 {sheetResult.count}건 저장, 차량 배차 {sheetResult.assigned}건(자체 콜 {sheetResult.ownCalls}건 포함) · 외부 {sheetResult.external}건
                 {sheetResult.unassigned > 0 && ` · 미배정 ${sheetResult.unassigned}건`} 으로 확정했습니다.
-                {sheetResult.vehiclesCreated.length > 0 && (
-                  <div className="mt-1">
-                    새로 등록한 차량: {sheetResult.vehiclesCreated.join(", ")} —{" "}
-                    <Link href="/admin/vehicles" className="font-medium text-blue-700 underline">차량 관리</Link>에서 전체 차량번호·차종을 확인하세요.
+                {sheetResult.review.total > 0 && ` 굿리뷰 ${sheetResult.review.applied.length}건 +3,000원 적용.`}
+                {(sheetResult.review.notFound.length > 0 || sheetResult.review.otherVehicle.length > 0) && (
+                  <div className="mt-1 text-amber-700">
+                    {sheetResult.review.notFound.length > 0 && `예약을 못 찾은 굿리뷰: ${sheetResult.review.notFound.join(", ")} `}
+                    {sheetResult.review.otherVehicle.length > 0 && `다른 차량이 운행한 굿리뷰: ${sheetResult.review.otherVehicle.join(", ")}`}
+                  </div>
+                )}
+                {sheetResult.unmatchedVehicles.length > 0 && (
+                  <div className="mt-1 text-amber-700">
+                    차량 목록에 없는 시트 차량 {sheetResult.unmatchedVehicles.map((x) => ko(x)).join(", ")} 의 건은 미배정으로 두었습니다 —{" "}
+                    <Link href="/admin/vehicles" className="font-medium text-blue-700 underline">차량 관리</Link>에서 차량을 등록한 뒤 다시 불러오면 배정됩니다.
                   </div>
                 )}
                 <div className="mt-1">
@@ -364,7 +372,7 @@ export function UploadClient() {
                           {(() => {
                             const d = dispatchSheet.bookings.find((b) => b.rowIndex === p.rowIndex)?.sheetDriver;
                             if (!d) return <span className="text-amber-700">미배정</span>;
-                            return d.kind === "external" ? <span className="badge bg-gray-100 text-gray-700">외부 {d.fare.toLocaleString("ko-KR")}</span> : d.label;
+                            return d.kind === "external" ? <span className="badge bg-gray-100 text-gray-700">외부 {d.fare.toLocaleString("ko-KR")}</span> : ko(d.label);
                           })()}
                         </td>
                       )}

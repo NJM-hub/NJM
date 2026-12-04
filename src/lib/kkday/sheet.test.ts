@@ -9,7 +9,7 @@ import {
 // samples/dispatch-sheet-sample.csv: 구글 시트 배차표와 같은 컬럼, 가짜 데이터
 const rows = Papa.parse<string[]>(readFileSync("samples/dispatch-sheet-sample.csv", "utf8")).data;
 const h = findDispatchSheetHeader(rows);
-const { bookings, ownCalls, notes, skipped } = parseDispatchSheet(rows, h);
+const { bookings, ownCalls, notes, reviews, skipped } = parseDispatchSheet(rows, h);
 const byNo = (no: string) => bookings.find((b) => b.bookingNo === no)!;
 
 describe("구글 시트 배차표", () => {
@@ -73,6 +73,7 @@ describe("구글 시트 배차표", () => {
     expect(parseDriverCell("60,000")).toMatchObject({ kind: "external", fare: 60000 });
     expect(parseDriverCell("JACKY")).toEqual({ kind: "vehicle", driverName: "JACKY", plateSuffix: null, label: "JACKY" });
     expect(parseDriverCell("  ")).toBeNull();
+    expect(parseDriverCell("投诉지각")).toBeNull();
     expect(parseDriverCell("9772 Henry")).toMatchObject({ kind: "vehicle", driverName: "Henry", plateSuffix: "9772" });
     expect(parseDriverCell("金龙喆 9778")).toMatchObject({ kind: "vehicle", driverName: "金龙喆", plateSuffix: "9778" });
   });
@@ -139,6 +140,11 @@ describe("기사 자체 콜 (표 아래 기사별 칸)", () => {
     expect(ownCalls.every((c) => c.source === "driver_own" && c.serviceDate === "2026-09-28")).toBe(true);
   });
 
+  it("입금 줄 아래 예약번호는 그 기사의 굿리뷰", () => {
+    expect(reviews.length).toBeGreaterThan(0);
+    for (const r of reviews) expect(r).toMatchObject({ date: "2026-09-28", bookingNo: expect.stringMatching(/^\d{2}KK\d+$/) });
+  });
+
   it("샌딩: 장소 → 공항, 입금 확인", () => {
     expect(call("金基峰9763")).toMatchObject({
       pickupAt: "2026-09-28T09:00:00+09:00",
@@ -167,5 +173,8 @@ describe("기사 자체 콜 (표 아래 기사별 칸)", () => {
     expect(parseOwnCallText("21:30 J 江南")).toMatchObject({ tripType: "공항 픽업", place: "江南" });
     expect(parseOwnCallText("17:00 明洞 S 金浦")).toMatchObject({ tripType: "공항 샌딩", iata: "GMP", place: "明洞" });
     expect(parseOwnCallText("9/14 4:30 T2 S 东大门")).toMatchObject({ time: "04:30", terminal: "T2", place: "东大门" });
+    expect(parseOwnCallText("12:00 送机 明洞 100000")).toMatchObject({ time: "12:00", tripType: "공항 샌딩", charterFare: 100000, place: "明洞" });
+    expect(parseOwnCallText("市内包车 80,000")).toMatchObject({ charterFare: 80000 });
+    expect(parseOwnCallText("1100 送机 江南").charterFare).toBeNull();
   });
 });
