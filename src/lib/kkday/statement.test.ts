@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseKkdayStatement, withoutVat } from "./statement";
+import { parseKkdayStatement, statementPeriod, withoutVat } from "./statement";
 
 const head = ["여행사 예약 번호", "예약번호", "Transaction Currency", "Transaction Amount", "결제 건수/구매 수량", "종류", "출발날짜", "주문 상태", "Amount in Local Currency"];
 const rows = [
@@ -39,5 +39,12 @@ describe("KKday 정산내역서", () => {
   });
   it("형식이 다르면 오류", () => {
     expect(() => parseKkdayStatement([["a", "b"]])).toThrow();
+  });
+});
+
+describe("정산 월", () => {
+  it("이용일이 가장 많은 달 (지난달 환불이 섞여 있어도)", () => {
+    const b = (d: string) => ({ bookingNo: d, amount: 1, lines: 1, serviceDate: d, status: null });
+    expect(statementPeriod([b("2026-11-01"), b("2026-11-02"), b("2026-10-23")])).toBe("2026-11");
   });
 });

@@ -41,3 +41,10 @@ export function parseKkdayStatement(rows: Cell[][]): StatementBooking[] {
 
 /** 부가세(10%) 뺀 금액: 60,000 → 54,545 */
 export const withoutVat = (amount: number) => Math.round(amount / 1.1);
+
+/** 정산 월: 내역서에서 이용일이 가장 많은 달 (예: 11월 내역서에 10월 환불 몇 건이 섞여 있어도 "2026-11") */
+export function statementPeriod(items: StatementBooking[]): string {
+  const count = new Map<string, number>();
+  for (const b of items) if (b.serviceDate) count.set(b.serviceDate.slice(0, 7), (count.get(b.serviceDate.slice(0, 7)) ?? 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? new Date().toISOString().slice(0, 7);
+}

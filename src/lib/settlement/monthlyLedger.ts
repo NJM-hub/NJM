@@ -52,7 +52,7 @@ export type MonthLedger = {
 export async function ledgerMonths(db: SupabaseClient): Promise<string[]> {
   // 한 번에 1,000건까지만 오므로 끝까지 받는다 (직접 추가 항목은 너무 많아 비용 행으로 달을 찾는다)
   const [st, runs, { data: led }, vExp] = await Promise.all([
-    fetchAll((a, b) => db.from("kkday_statements").select("booking_no,service_date").order("booking_no").range(a, b)),
+    fetchAll((a, b) => db.from("kkday_statements").select("booking_no,period,service_date").order("booking_no").order("period").range(a, b)),
     fetchAll((a, b) => db.from("dispatch_runs").select("id,service_date").eq("status", "confirmed").order("id").range(a, b)),
     db.from("monthly_ledger").select("month"),
     fetchAll((a, b) => db.from("vehicle_month_expenses").select("vehicle_id,month,operator").order("vehicle_id").order("month").order("operator").range(a, b)),
@@ -67,7 +67,7 @@ export async function ledgerMonths(db: SupabaseClient): Promise<string[]> {
 export async function loadMonthLedger(db: SupabaseClient, month: string): Promise<MonthLedger> {
   const { from, to } = monthRange(month);
   const [st, report, { data: led }, { data: itemRows, error: iErr }, { data: manualKk, error: mErr }] = await Promise.all([
-    fetchAll((a, b) => db.from("kkday_statements").select("booking_no,amount").gte("service_date", from).lte("service_date", to).order("booking_no").range(a, b)),
+    fetchAll((a, b) => db.from("kkday_statements").select("booking_no,period,amount").gte("service_date", from).lte("service_date", to).order("booking_no").order("period").range(a, b)),
     loadVehicleMonth(db, month),
     db.from("monthly_ledger").select("*").eq("month", month).maybeSingle(),
     db.from("monthly_ledger_items").select("*").eq("month", month).order("spent_on", { nullsFirst: false }).order("created_at"),

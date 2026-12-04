@@ -119,7 +119,8 @@ export async function loadExternalCalls(db: SupabaseClient, month: string) {
   for (let i = 0; i < nos.length; i += 200) {
     const { data: st, error: sErr } = await db.from("kkday_statements").select("booking_no,amount").in("booking_no", nos.slice(i, i + 200));
     if (sErr) throw new Error(sErr.message);
-    for (const s of st ?? []) amountOf.set(s.booking_no as string, s.amount as number);
+    // 정산 월별로 나뉜 금액(지난달 정산 + 이번 달 환불 등)은 합친다
+    for (const s of st ?? []) amountOf.set(s.booking_no as string, (amountOf.get(s.booking_no as string) ?? 0) + (s.amount as number));
   }
   for (const c of out) {
     // 직접 적어 둔 실제 받은 금액이 있으면 그 금액, 없으면 정산내역서 금액

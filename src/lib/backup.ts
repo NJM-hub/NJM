@@ -13,7 +13,7 @@ export const BACKUP_TABLES = [
   { name: "dispatch_assignments", label: "배차 내역", order: ["id"] },
   { name: "vehicle_month_expenses", label: "차량 월정산 비용", order: ["vehicle_id", "month", "operator"] },
   { name: "vehicle_month_items", label: "차량 월정산 추가 항목", order: ["id"] },
-  { name: "kkday_statements", label: "KKday 정산내역서", order: ["booking_no"] },
+  { name: "kkday_statements", label: "KKday 정산내역서", order: ["booking_no", "period"] },
   { name: "monthly_ledger", label: "월별 정산표", order: ["month"] },
   { name: "app_settings", label: "설정", order: ["id"] },
   { name: "geocode_cache", label: "주소 좌표", order: ["address"] },
