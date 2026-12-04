@@ -68,6 +68,7 @@ openssl rand -base64 32
 | `SUPABASE_SERVICE_ROLE_KEY` | service_role 키 (서버 전용) |
 | `PII_ENCRYPTION_KEY` | 위에서 만든 키 |
 | `KAKAO_REST_API_KEY` | (선택) 카카오 REST API 키 |
+| `FMS_EMAIL` / `FMS_PASSWORD` | (선택) IMS.Connect FMS 차량 관제 로그인 계정. 넣으면 **차량 위치** 화면에 전 차량의 실시간 위치·운행 상태·연료·오늘 주행거리가 1분마다 갱신되어 나옵니다 (조회만, 차량 조작 없음) |
 
 3. Deploy를 누릅니다.
 
