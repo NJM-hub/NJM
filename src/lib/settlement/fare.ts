@@ -24,6 +24,11 @@ export function fareFor(b: FareInput, r: FareRules): number {
 export const JIIP_FARE = 55000;
 export const JIIP_FARE_FROM = "2026-10-01";
 
+/** 그 날 지입 차량이었는지: 지금 지입이거나, 지입이 끝난 날(jiip_until) 이전 운행 */
+export function isJiipOn(v: { jiip?: boolean | null; jiip_until?: string | null } | null | undefined, serviceDate: string): boolean {
+  return !!v && (!!v.jiip || (!!v.jiip_until && serviceDate <= v.jiip_until));
+}
+
 /** 차량에 배정된 콜의 기본 금액: 지입 차량이면 고정 금액, 아니면 콜 금액 규칙 */
 export function vehicleFare(b: FareInput, r: FareRules, jiip: boolean | null | undefined, serviceDate: string): number {
   return jiip && serviceDate >= JIIP_FARE_FROM ? JIIP_FARE : fareFor(b, r);

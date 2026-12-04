@@ -22,6 +22,14 @@ export async function saveVehicle(formData: FormData) {
     driver_name: String(formData.get("driver_name") || "").trim() || null,
   };
   if (!row.plate_number) throw new Error("차량번호를 입력하세요.");
+  // 지입을 끄면 어제까지를 지입 기간으로 남긴다 (그 전 운행은 계속 지입 금액으로 정산)
+  if (id) {
+    const { data: prev } = await supabase.from("vehicles").select("jiip").eq("id", id).single();
+    if (prev?.jiip && !row.jiip) {
+      const y = new Date(Date.now() + 9 * 3_600_000 - 86_400_000).toISOString().slice(0, 10);
+      Object.assign(row, { jiip_until: y });
+    }
+  }
   if (!(row.seats > 0)) throw new Error("좌석 수가 올바르지 않습니다.");
   const { error } = id
     ? await supabase.from("vehicles").update(row).eq("id", id)

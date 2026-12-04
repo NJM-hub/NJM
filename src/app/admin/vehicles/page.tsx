@@ -6,7 +6,7 @@ import { deleteVehicle, saveVehicle } from "./actions";
 
 type Vehicle = {
   id: string; plate_number: string; model: string | null; seats: number; grade: string | null; base_address: string | null;
-  base_lat: number | null; base_lng: number | null; active: boolean; memo: string | null; driver_name: string | null; jiip: boolean;
+  base_lat: number | null; base_lng: number | null; active: boolean; memo: string | null; driver_name: string | null; jiip: boolean; jiip_until: string | null;
 };
 
 function VehicleFields({ v }: { v?: Vehicle }) {
@@ -60,6 +60,7 @@ export default async function VehiclesPage() {
             <div className="mt-2 flex items-center justify-between text-xs text-gray-500">
               <span>
                 {v.jiip && <span className="badge mr-2 bg-violet-100 text-violet-800">지입</span>}
+                {!v.jiip && v.jiip_until && <span className="badge mr-2 bg-gray-100 text-gray-600">{v.jiip_until.slice(5).replace("-", "/")}까지 지입</span>}
                 기사: {driverOf.get(v.id) ?? (v.driver_name ? `${ko(v.driver_name)} (계정 미연결)` : "미지정")}
               </span>
               <form action={deleteVehicle}>
