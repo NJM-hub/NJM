@@ -69,18 +69,16 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           <select name="month" defaultValue={month} className="input">
             {(months.includes(month) ? months : [month, ...months]).map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
           </select>
-          <button className="btn-secondary">보기</button>
+          <button className="btn-secondary whitespace-nowrap">보기</button>
         </form>
         <Link href={`/admin/settlement/${month}`} className="text-sm text-blue-700 underline">지출 상세 →</Link>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-3">
         <div className="card"><div className="text-sm text-gray-500">총 수익</div><div className="text-xl font-bold">{won(revenue)}</div>
           <div className="text-xs text-gray-500">KKday {won(r.kkdayNet)} · 기사 외부 콜 입금 {won(ownIncome)}</div></div>
         <div className="card"><div className="text-sm text-gray-500">총 지출</div><div className="text-xl font-bold">{won(totalSpend)}</div></div>
         <div className="card"><div className="text-sm text-gray-500">월 차액</div><div className="text-xl font-bold">{signed(r.remain)}</div></div>
-        <div className="card"><div className="text-sm text-gray-500">콜당 차액</div><div className="text-xl font-bold">{signed(perCall)}</div>
-          <div className="text-xs text-gray-500">기사 운행 {signed(per(ownDiff, r.ownCalls))} · 외부로 넘긴 콜 {signed(per(extDiff, outCalls))}</div></div>
       </div>
 
       <ReadOnlyNotice on={readOnly} />
