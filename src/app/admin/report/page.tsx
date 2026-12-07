@@ -5,7 +5,7 @@ import { isMonth, monthRange, won } from "@/lib/format";
 import { ledgerMonths, loadMonthLedger } from "@/lib/settlement/monthlyLedger";
 import { loadExternalCalls } from "@/lib/settlement/externalCalls";
 import { saveMonthLedger } from "../settlement/actions";
-import { addReportItem, deleteReportItem, updateReportItem } from "./actions";
+import { addReportItem, deleteReportItem, saveDirectorCash, updateReportItem } from "./actions";
 
 type ReportItem = { id: string; month: string; spent_on: string | null; label: string; amount: number; memo: string | null };
 
@@ -60,7 +60,9 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   // 원천·현금 지출은 조운화 이사에게 준 돈: 외부콜 비용·직원 급여(직접 입력)을 쓰고 남은 돈이 이사 지출
   const pool = r.cashExpense + r.cashSpend;
   const itemTotal = items.reduce((s, i) => s + i.amount, 0);
-  const directorSpend = pool - extFare - itemTotal;
+  const leftover = pool - extFare - itemTotal;
+  const directorSpend = leftover - r.directorCash;
+  const monthEnd = `${Number(to.slice(5, 7))}월 ${Number(to.slice(8))}일`;
 
   return (
     <div className="space-y-6">
@@ -160,7 +162,21 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
             {items.map((it) => (
               <tr key={it.id} className="text-xs text-gray-500"><td className="pl-8">{it.label}{it.memo ? ` · ${it.memo}` : ""}</td><td className="text-right tabular-nums">{won(it.amount)}</td></tr>
             ))}
-            <tr className="text-base font-bold"><td>조운화 이사 지출 <span className="text-xs font-normal text-gray-500">(남은 돈)</span></td><td className="text-right tabular-nums">{signed(directorSpend)}</td></tr>
+            <tr className="font-semibold"><td>남은 돈</td><td className="text-right tabular-nums">{signed(leftover)}</td></tr>
+            <tr>
+              <td>시제 <span className="text-xs text-gray-500">({monthEnd} 기준 조운화 이사 보유)</span></td>
+              <td className="text-right tabular-nums">
+                {readOnly ? `− ${won(r.directorCash)}` : (
+                  <form action={saveDirectorCash} className="inline-flex items-center gap-1">
+                    <input type="hidden" name="month" value={month} />
+                    <span>−</span>
+                    <input name="director_cash" defaultValue={r.directorCash ? String(r.directorCash) : ""} placeholder="0" inputMode="numeric" className="input w-32 text-right" />
+                    <button className="btn-secondary whitespace-nowrap">저장</button>
+                  </form>
+                )}
+              </td>
+            </tr>
+            <tr className="text-base font-bold"><td>조운화 이사 실제 지출</td><td className="text-right tabular-nums">{signed(directorSpend)}</td></tr>
           </tbody>
         </table>
         <h3 className="px-4 pt-4 text-sm font-semibold">직원 급여 입력</h3>
@@ -205,7 +221,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           </tbody>
         </table>
         </ReadOnly>
-        <p className="px-4 pb-4 text-xs text-gray-500">받은 돈에서 외부콜 비용과 직원 급여를 빼고 남은 돈을 조운화 이사 지출로 봅니다. 나누어 보여 주기만 하므로 월 차액은 바뀌지 않습니다. 원천·현금 금액은 지출 상세에서 지금처럼 입력합니다.</p>
+        <p className="px-4 pb-4 text-xs text-gray-500">받은 돈에서 외부콜 비용과 직원 급여를 빼고 남은 돈에서, 월말에 조운화 이사가 들고 있는 시제를 뺀 금액을 실제 이사 지출로 봅니다. 나누어 보여 주기만 하므로 월 차액은 바뀌지 않습니다. 원천·현금 금액은 지출 상세에서 지금처럼 입력합니다.</p>
       </div>
     </div>
   );

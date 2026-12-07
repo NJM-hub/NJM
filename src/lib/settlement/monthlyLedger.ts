@@ -44,6 +44,8 @@ export type MonthLedger = {
   cashSpend: number;
   officeExpense: number;
   memo: string | null;
+  /** 월말 기준 조운화 이사가 들고 있는 시제 */
+  directorCash: number;
   /** 상세 내역이 있는 항목 (정산표에서는 상세 합계를 보여주고 직접 입력을 막는다) */
   itemized: Record<LedgerCategory, boolean>;
   items: LedgerItem[];
@@ -141,7 +143,7 @@ export async function loadMonthLedger(db: SupabaseClient, month: string): Promis
   const ownCallIncome = driverPayOverridden ? 0 : -report.vehicles.reduce((s, v) => s + v.total.ownAmount, 0) || 0;
   return {
     month, kkdayAmount, kkdayStatement, kkdayAdjust, kkdayNet, vehicleExpenses, cost, driverPay, costAuto, driverPayAuto, costOverridden, driverPayOverridden,
-    installment, cashExpense, cashSpend, officeExpense, memo: led?.memo ?? null, itemized, items,
+    installment, cashExpense, cashSpend, officeExpense, memo: led?.memo ?? null, directorCash: (led?.director_cash as number | undefined) ?? 0, itemized, items,
     ownCallIncome,
     ownCallCount: driverPayOverridden ? 0 : report.vehicles.reduce((s, v) => s + v.total.own, 0),
     remain: kkdayNet + ownCallIncome - cost - driverPay - installment - cashExpense - cashSpend - officeExpense,

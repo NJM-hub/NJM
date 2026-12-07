@@ -39,3 +39,13 @@ export async function deleteReportItem(formData: FormData) {
   if (error) throw new Error(error.message);
   revalidatePath("/admin/report");
 }
+
+/** 월말 시제 (조운화 이사가 들고 있는 돈) */
+export async function saveDirectorCash(formData: FormData) {
+  const { supabase } = await assertOwner();
+  const month = String(formData.get("month"));
+  if (!isMonth(month)) throw new Error("월이 올바르지 않습니다.");
+  const { error } = await supabase.from("monthly_ledger").upsert({ month, director_cash: won(formData.get("director_cash")), updated_at: new Date().toISOString() });
+  if (error) throw new Error(error.message);
+  revalidatePath("/admin/report");
+}
