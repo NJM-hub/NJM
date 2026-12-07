@@ -75,11 +75,14 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         <Link href={`/admin/settlement/${month}`} className="text-sm text-blue-700 underline">지출 상세 →</Link>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-4">
         <div className="card"><div className="text-sm text-gray-500">총 수익</div><div className="text-xl font-bold">{won(revenue)}</div>
           <div className="text-xs text-gray-500">KKday {won(r.kkdayNet)} · 기사 외부 콜 입금 {won(ownIncome)}</div></div>
         <div className="card"><div className="text-sm text-gray-500">총 지출</div><div className="text-xl font-bold">{won(totalSpend)}</div></div>
         <div className="card"><div className="text-sm text-gray-500">월 차액</div><div className="text-xl font-bold">{signed(remain)}</div></div>
+        <div className="card"><div className="text-sm text-gray-500">차량 1대당 평균 콜</div>
+          <div className="text-xl font-bold">{r.vehicleCount ? (r.ownCalls / r.vehicleCount).toLocaleString("ko-KR", { maximumFractionDigits: 1 }) : 0}콜</div>
+          <div className="text-xs text-gray-500">자체 배차 {cnt(r.ownCalls)}콜 ÷ 운행 차량 {r.vehicleCount}대</div></div>
       </div>
 
       <ReadOnlyNotice on={readOnly} />

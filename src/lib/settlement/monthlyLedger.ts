@@ -49,6 +49,8 @@ export type MonthLedger = {
   remain: number;
   /** 자체 배차로 운행한 콜 수 (차량별 월정산 합계) */
   ownCalls: number;
+  /** 그 달 자체 배차 콜을 운행한 차량 수 (기사가 바뀌어도 같은 차량은 1대) */
+  vehicleCount: number;
   /** 기사들이 외부에서 받은 콜로 회사에 낸 금액 (기사 지급에서 빼지 않고 따로 받는 수익) */
   ownCallIncome: number;
   ownCallCount: number;
@@ -113,6 +115,7 @@ export async function loadMonthLedger(db: SupabaseClient, month: string): Promis
     ownCallCount: driverPayOverridden ? 0 : report.vehicles.reduce((s, v) => s + v.total.own, 0),
     remain: kkdayNet + ownCallIncome - cost - driverPay - installment - cashExpense - cashSpend - officeExpense,
     ownCalls: report.vehicles.reduce((s, v) => s + v.total.calls, 0),
+    vehicleCount: new Set(report.vehicles.filter((v) => v.total.calls > 0).map((v) => v.vehicleId)).size,
     vehicleKkday: report.vehicles.reduce((t, v) => {
       const k = kkdayTotals(v.rows);
       return { count: t.count + k.count, net: t.net + k.net, paid: t.paid + k.paid, diff: t.diff + k.diff };
