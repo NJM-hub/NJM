@@ -104,12 +104,13 @@ export async function loadMonthLedger(db: SupabaseClient, month: string): Promis
   const driverPayOverridden = led?.driver_pay_override != null;
   const cost = costOverridden ? (led!.cost_override as number) : costAuto;
   const driverPay = driverPayOverridden ? (led!.driver_pay_override as number) : driverPayAuto;
-  const ownCallIncome = -report.vehicles.reduce((s, v) => s + v.total.ownAmount, 0) || 0;
+  // 기사 지급을 확정 금액으로 고정한 달(1~8월)은 그 금액에 이미 반영되어 있으므로 따로 더하지 않는다
+  const ownCallIncome = driverPayOverridden ? 0 : -report.vehicles.reduce((s, v) => s + v.total.ownAmount, 0) || 0;
   return {
     month, kkdayAmount, kkdayStatement, kkdayAdjust, kkdayNet, vehicleExpenses, cost, driverPay, costAuto, driverPayAuto, costOverridden, driverPayOverridden,
     installment, cashExpense, cashSpend, officeExpense, memo: led?.memo ?? null, itemized, items,
     ownCallIncome,
-    ownCallCount: report.vehicles.reduce((s, v) => s + v.total.own, 0),
+    ownCallCount: driverPayOverridden ? 0 : report.vehicles.reduce((s, v) => s + v.total.own, 0),
     remain: kkdayNet + ownCallIncome - cost - driverPay - installment - cashExpense - cashSpend - officeExpense,
     ownCalls: report.vehicles.reduce((s, v) => s + v.total.calls, 0),
     vehicleKkday: report.vehicles.reduce((t, v) => {
