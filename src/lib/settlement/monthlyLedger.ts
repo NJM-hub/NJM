@@ -46,6 +46,8 @@ export type MonthLedger = {
   itemized: Record<LedgerCategory, boolean>;
   items: LedgerItem[];
   remain: number;
+  /** 자체 배차로 운행한 콜 수 (차량별 월정산 합계) */
+  ownCalls: number;
 };
 
 /** 정산내역서·확정 배차·차량별 월정산 비용·직접 입력이 있는 달, 최신 달 먼저 */
@@ -100,5 +102,6 @@ export async function loadMonthLedger(db: SupabaseClient, month: string): Promis
     month, kkdayAmount, kkdayStatement, kkdayAdjust, kkdayNet, vehicleExpenses, cost, driverPay, costAuto, driverPayAuto, costOverridden, driverPayOverridden,
     installment, cashExpense, cashSpend, officeExpense, memo: led?.memo ?? null, itemized, items,
     remain: kkdayNet - cost - driverPay - installment - cashExpense - cashSpend - officeExpense,
+    ownCalls: report.vehicles.reduce((s, v) => s + v.total.calls, 0),
   };
 }

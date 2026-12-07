@@ -20,6 +20,7 @@ function monthOf(formData: FormData) {
 function refresh(month: string) {
   revalidatePath("/admin/settlement");
   revalidatePath(`/admin/settlement/${month}`);
+  revalidatePath("/admin/report");
 }
 
 /** 월별 정산표의 직접 입력 지출 저장 (상세 내역이 있는 항목은 칸이 없으니 건드리지 않는다) */
