@@ -5,6 +5,7 @@ import { monthRange } from "@/lib/format";
 import { withoutVat } from "@/lib/kkday/statement";
 import { loadVehicleMonth } from "./vehicleMonthlyLoad";
 import { kkdayTotals } from "./vehicleMonthly";
+import { isJiipOn } from "./fare";
 
 /** 직접 입력 지출 항목: 정산표 칸 ↔ monthly_ledger 컬럼 */
 export const LEDGER_CATEGORIES = [
@@ -49,8 +50,9 @@ export type MonthLedger = {
   remain: number;
   /** 자체 배차로 운행한 콜 수 (차량별 월정산 합계) */
   ownCalls: number;
-  /** 그 달 자체 배차 콜을 운행한 차량 수 (기사가 바뀌어도 같은 차량은 1대) */
+  /** 차량 1대당 평균 콜 계산용: 지입·제외 기사 차량을 뺀 운행 차량 수와 그 차량들의 콜 수 (기사가 바뀌어도 같은 차량은 1대) */
   vehicleCount: number;
+  vehicleCalls: number;
   /** 기사들이 외부에서 받은 콜로 회사에 낸 금액 (기사 지급에서 빼지 않고 따로 받는 수익) */
   ownCallIncome: number;
   ownCallCount: number;
@@ -74,6 +76,31 @@ export async function ledgerMonths(db: SupabaseClient): Promise<string[]> {
   return [...set].sort().reverse();
 }
 
+/** 차량 1대당 평균 콜에서 빼는 기사 (가끔 운행: 이 기사의 차량과 운행 건을 뺀다) */
+const AVG_EXCLUDED_DRIVERS = ["이상훈"];
+
+/** 지입(그날 지입인 운행)과 제외 기사를 뺀 운행 차량 수·콜 수 */
+function avgVehicles(
+  units: { vehicleId: string; operator: string; driverName: string | null; days: { date: string; pickup: number; sending: number; other: number }[] }[],
+  vehicles: { id: string; jiip: boolean | null; jiip_until: string | null }[],
+  roster: { name: string; vehicle_id: string | null }[],
+) {
+  const jiipOf = new Map(vehicles.map((v) => [v.id, v]));
+  const excludedVehicles = new Set(roster.map((r) => r.vehicle_id).filter(Boolean));
+  const ids = new Set<string>();
+  let calls = 0;
+  for (const u of units) {
+    if (excludedVehicles.has(u.vehicleId) || AVG_EXCLUDED_DRIVERS.includes(u.driverName ?? "") || AVG_EXCLUDED_DRIVERS.includes(u.operator)) continue;
+    for (const d of u.days) {
+      const n = d.pickup + d.sending + d.other;
+      if (!n || isJiipOn(jiipOf.get(u.vehicleId), d.date)) continue;
+      calls += n;
+      ids.add(u.vehicleId);
+    }
+  }
+  return { vehicleCount: ids.size, vehicleCalls: calls };
+}
+
 export async function loadMonthLedger(db: SupabaseClient, month: string): Promise<MonthLedger> {
   const { from, to } = monthRange(month);
   const [st, report, { data: led }, { data: itemRows, error: iErr }, { data: manualKk, error: mErr }] = await Promise.all([
@@ -83,6 +110,10 @@ export async function loadMonthLedger(db: SupabaseClient, month: string): Promis
     db.from("monthly_ledger_items").select("*").eq("month", month).order("spent_on", { nullsFirst: false }).order("created_at"),
     // 예약번호 없이 직접 넣은 외부 콜의 KKday 금액 (정산내역서에 없는 금액)
     db.from("bookings").select("raw").gte("service_date", from).lte("service_date", to).is("booking_no", null).not("raw->kkday_amount", "is", null),
+  ]);
+  const [{ data: jiipRows }, { data: rosterRows }] = await Promise.all([
+    db.from("vehicles").select("id,jiip,jiip_until"),
+    db.from("driver_roster").select("name,vehicle_id").in("name", AVG_EXCLUDED_DRIVERS),
   ]);
   if (mErr) throw new Error(mErr.message);
   if (iErr) throw new Error(iErr.message);
@@ -115,7 +146,7 @@ export async function loadMonthLedger(db: SupabaseClient, month: string): Promis
     ownCallCount: driverPayOverridden ? 0 : report.vehicles.reduce((s, v) => s + v.total.own, 0),
     remain: kkdayNet + ownCallIncome - cost - driverPay - installment - cashExpense - cashSpend - officeExpense,
     ownCalls: report.vehicles.reduce((s, v) => s + v.total.calls, 0),
-    vehicleCount: new Set(report.vehicles.filter((v) => v.total.calls > 0).map((v) => v.vehicleId)).size,
+    ...avgVehicles(report.vehicles, jiipRows ?? [], rosterRows ?? []),
     vehicleKkday: report.vehicles.reduce((t, v) => {
       const k = kkdayTotals(v.rows);
       return { count: t.count + k.count, net: t.net + k.net, paid: t.paid + k.paid, diff: t.diff + k.diff };

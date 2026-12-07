@@ -81,8 +81,8 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         <div className="card"><div className="text-sm text-gray-500">총 지출</div><div className="text-xl font-bold">{won(totalSpend)}</div></div>
         <div className="card"><div className="text-sm text-gray-500">월 차액</div><div className="text-xl font-bold">{signed(remain)}</div></div>
         <div className="card"><div className="text-sm text-gray-500">차량 1대당 평균 콜</div>
-          <div className="text-xl font-bold">{r.vehicleCount ? (r.ownCalls / r.vehicleCount).toLocaleString("ko-KR", { maximumFractionDigits: 1 }) : 0}콜</div>
-          <div className="text-xs text-gray-500">자체 배차 {cnt(r.ownCalls)}콜 ÷ 운행 차량 {r.vehicleCount}대</div></div>
+          <div className="text-xl font-bold">{r.vehicleCount ? (r.vehicleCalls / r.vehicleCount).toLocaleString("ko-KR", { maximumFractionDigits: 1 }) : 0}콜</div>
+          <div className="text-xs text-gray-500">{cnt(r.vehicleCalls)}콜 ÷ {r.vehicleCount}대 (지입·이상훈 제외)</div></div>
       </div>
 
       <ReadOnlyNotice on={readOnly} />
