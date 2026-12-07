@@ -4,6 +4,7 @@ import { fetchAll } from "@/lib/fetchAll";
 import { monthRange } from "@/lib/format";
 import { withoutVat } from "@/lib/kkday/statement";
 import { loadVehicleMonth } from "./vehicleMonthlyLoad";
+import { kkdayTotals } from "./vehicleMonthly";
 
 /** 직접 입력 지출 항목: 정산표 칸 ↔ monthly_ledger 컬럼 */
 export const LEDGER_CATEGORIES = [
@@ -48,6 +49,8 @@ export type MonthLedger = {
   remain: number;
   /** 자체 배차로 운행한 콜 수 (차량별 월정산 합계) */
   ownCalls: number;
+  /** 차량별 월정산의 KKday 차액 합계 (정산내역서에 있는 건: 부가세 제외 − 기사에게 준 금액) */
+  vehicleKkday: { count: number; net: number; paid: number; diff: number };
 };
 
 /** 정산내역서·확정 배차·차량별 월정산 비용·직접 입력이 있는 달, 최신 달 먼저 */
@@ -103,5 +106,9 @@ export async function loadMonthLedger(db: SupabaseClient, month: string): Promis
     installment, cashExpense, cashSpend, officeExpense, memo: led?.memo ?? null, itemized, items,
     remain: kkdayNet - cost - driverPay - installment - cashExpense - cashSpend - officeExpense,
     ownCalls: report.vehicles.reduce((s, v) => s + v.total.calls, 0),
+    vehicleKkday: report.vehicles.reduce((t, v) => {
+      const k = kkdayTotals(v.rows);
+      return { count: t.count + k.count, net: t.net + k.net, paid: t.paid + k.paid, diff: t.diff + k.diff };
+    }, { count: 0, net: 0, paid: 0, diff: 0 }),
   };
 }

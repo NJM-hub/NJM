@@ -38,10 +38,11 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const items = (itemRows ?? []) as ReportItem[];
   const { from, to } = monthRange(month);
 
-  // 기사가 외부에서 받은 콜로 회사에 낸 금액: 기사 지급에서 이미 빠져 있으므로 수익으로 따로 보이고 기사 지급은 그만큼 더해 보인다 (차액은 같다)
+  // 기사가 외부에서 받은 콜로 회사에 낸 금액: 기사 지급에서 빼지 않고 따로 받는 돈이므로 수익에 더한다
   const ownIncome = -ext.inCalls.filter((c) => !c.cash).reduce((s, c) => s + c.settleAmount, 0);
   const revenue = r.kkdayNet + ownIncome;
-  const driverTotal = r.cost + r.driverPay + ownIncome;
+  const driverTotal = r.cost + r.driverPay;
+  const remain = r.remain + ownIncome;
   const totalSpend = driverTotal + r.installment + r.officeExpense + r.cashExpense + r.cashSpend;
   const outCalls = ext.out.length;
   // 외부로 넘긴 콜: KKday 금액(부가세 제외) − 외부 업체에 준 금액 (준 금액은 원천·현금 지출 안에 들어 있다)
@@ -49,11 +50,12 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const extFare = ext.out.reduce((s, c) => s + c.fare, 0);
   const extDiff = extNet - extFare;
   // 기사 운행(자체 배차): 외부 콜 몫을 뺀 KKday 수익 + 기사 외부 콜 입금 − 기사 지급(비용 포함)
-  const ownRevenue = r.kkdayNet - extNet;
-  const ownDiff = ownRevenue - driverTotal;
+  // 기사 운행: 차량별 월정산의 KKday 차액과 같은 값
+  const vk = r.vehicleKkday;
+  const ownDiff = vk.diff;
   // 기사들이 외부에서 받은 콜: 회사에 낸 금액이 그대로 남는 돈
   const inCount = ext.inCalls.filter((c) => !c.cash).length;
-  const sumCalls = r.ownCalls + outCalls + inCount;
+  const sumCalls = vk.count + outCalls + inCount;
   const sumDiff = ownDiff + extDiff + ownIncome;
   const per = (n: number, c: number) => (c ? Math.round(n / c) : 0);
   const cnt = (n: number) => n.toLocaleString("ko-KR");
@@ -79,7 +81,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         <div className="card"><div className="text-sm text-gray-500">총 수익</div><div className="text-xl font-bold">{won(revenue)}</div>
           <div className="text-xs text-gray-500">KKday {won(r.kkdayNet)} · 기사 외부 콜 입금 {won(ownIncome)}</div></div>
         <div className="card"><div className="text-sm text-gray-500">총 지출</div><div className="text-xl font-bold">{won(totalSpend)}</div></div>
-        <div className="card"><div className="text-sm text-gray-500">월 차액</div><div className="text-xl font-bold">{signed(r.remain)}</div></div>
+        <div className="card"><div className="text-sm text-gray-500">월 차액</div><div className="text-xl font-bold">{signed(remain)}</div></div>
       </div>
 
       <ReadOnlyNotice on={readOnly} />
@@ -90,12 +92,12 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
             <Line label="KKday 수익 (부가세 제외)" amount={r.kkdayNet} minus={false} note={`정산 금액 ${won(r.kkdayAmount)}`} />
             <Line label="기사 외부 콜 입금" amount={ownIncome} minus={false} note={`기사들이 외부에서 따로 받은 콜 ${cnt(inCount)}건, 회사에 낸 금액`} />
             <tr className="font-semibold"><td className="py-2">총 수익</td><td className="py-2 text-right tabular-nums">{won(revenue)}</td></tr>
-            <Line label="기사 지급 (비용 포함)" amount={driverTotal} note={`기사 지급 ${won(r.driverPay + ownIncome)} · 비용 ${won(r.cost)}`} />
+            <Line label="기사 지급 (비용 포함)" amount={driverTotal} note={`기사 지급 ${won(r.driverPay)} · 비용 ${won(r.cost)}`} />
             <Line label="차량 할부금" amount={r.installment} />
             <Line label="사무실 지출" amount={r.officeExpense} />
             <Line label="원천·현금 지출 (조운화 이사 지급)" amount={pool} note={`원천 ${won(r.cashExpense)} · 현금 ${won(r.cashSpend)} — 아래 사용 내역 참고`} />
             <tr className="font-semibold"><td className="py-2">총 지출</td><td className="py-2 text-right tabular-nums">− {won(totalSpend)}</td></tr>
-            <tr className="text-base font-bold"><td className="py-2">월 차액</td><td className="py-2 text-right tabular-nums">{signed(r.remain)}</td></tr>
+            <tr className="text-base font-bold"><td className="py-2">월 차액</td><td className="py-2 text-right tabular-nums">{signed(remain)}</td></tr>
           </tbody>
         </table>
 
@@ -114,7 +116,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
               <button className="btn">저장</button>
             </form>
           )}
-          <p className="mt-2 text-xs text-gray-500">기사 외부 콜 입금은 기사 지급에서 이미 빠져 있던 금액이라 수익과 기사 지급에 같이 더해 보여 주며 월 차액은 그대로입니다. 기사 지급·비용·할부금·사무실 지출은 차량별 월정산과 정산·세무에서 자동으로 옮겨집니다. 상세 내역이 있는 항목은 지출 상세에서 고칩니다.</p>
+          <p className="mt-2 text-xs text-gray-500">기사 외부 콜 입금은 기사 지급에서 빼지 않고 따로 받는 돈이라 수익에 더했습니다 (정산·세무의 남은 차액에는 들어 있지 않습니다). 기사 지급·비용·할부금·사무실 지출은 차량별 월정산과 정산·세무에서 자동으로 옮겨집니다. 상세 내역이 있는 항목은 지출 상세에서 고칩니다.</p>
         </ReadOnly>
       </div>
 
@@ -124,9 +126,9 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           <thead><tr><th>구분</th><th className="text-right">콜 수</th><th className="text-right">수익</th><th className="text-right">지급</th><th className="text-right">차액</th><th className="text-right">콜당</th></tr></thead>
           <tbody>
             <tr>
-              <td>기사 운행 (자체 배차)<div className="text-xs text-gray-500">KKday(부가세 제외, 외부로 넘긴 콜 몫 제외) − 기사 지급(비용 포함)</div></td>
-              <td className="text-right">{cnt(r.ownCalls)}</td><td className="text-right">{won(ownRevenue)}</td><td className="text-right">{won(driverTotal)}</td>
-              <td className="text-right font-medium">{signed(ownDiff)}</td><td className="text-right font-medium">{signed(per(ownDiff, r.ownCalls))}</td>
+              <td>기사 운행 (자체 배차)<div className="text-xs text-gray-500">차량별 월정산 KKday 차액 (정산내역서에 있는 건: 부가세 제외 − 기사에게 준 금액)</div></td>
+              <td className="text-right">{cnt(vk.count)}</td><td className="text-right">{won(vk.net)}</td><td className="text-right">{won(vk.paid)}</td>
+              <td className="text-right font-medium">{signed(ownDiff)}</td><td className="text-right font-medium">{signed(per(ownDiff, vk.count))}</td>
             </tr>
             <tr>
               <td>외부로 넘긴 콜<div className="text-xs text-gray-500">KKday(부가세 제외) − 외부 업체에 준 금액</div></td>
