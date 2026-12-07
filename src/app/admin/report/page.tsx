@@ -223,6 +223,33 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         </ReadOnly>
         <p className="px-4 pb-4 text-xs text-gray-500">받은 돈에서 외부콜 비용과 직원 급여를 빼고 남은 돈에서, 월말에 조운화 이사가 들고 있는 시제를 뺀 금액을 실제 이사 지출로 봅니다. 나누어 보여 주기만 하므로 월 차액은 바뀌지 않습니다. 원천·현금 금액은 지출 상세에서 지금처럼 입력합니다.</p>
       </div>
+
+      <div className="card overflow-x-auto !p-0">
+        <h2 className="px-4 pt-4 font-semibold">{monthLabel(month)} 기사별 콜 수</h2>
+        <table className="table mt-2">
+          <thead><tr><th>기사</th><th>차량</th><th className="text-right">콜 수 (자체 배차)</th><th className="text-right">외부에서 받은 콜</th></tr></thead>
+          <tbody>
+            {r.byDriver.map((d) => (
+              <tr key={d.name}>
+                <td className="font-medium">{d.name}</td>
+                <td className="text-gray-600">{d.plates.join(", ")}</td>
+                <td className="text-right tabular-nums">{cnt(d.calls)}</td>
+                <td className="text-right tabular-nums">{d.own ? cnt(d.own) : "-"}</td>
+              </tr>
+            ))}
+            {!r.byDriver.length && <tr><td colSpan={4} className="text-gray-500">운행 내역이 없습니다.</td></tr>}
+          </tbody>
+          {r.byDriver.length > 0 && (
+            <tfoot>
+              <tr className="font-semibold">
+                <td className="px-3 py-2">합계 ({r.byDriver.length}명)</td><td />
+                <td className="px-3 py-2 text-right">{cnt(r.byDriver.reduce((s, d) => s + d.calls, 0))}</td>
+                <td className="px-3 py-2 text-right">{cnt(r.byDriver.reduce((s, d) => s + d.own, 0))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
     </div>
   );
 }

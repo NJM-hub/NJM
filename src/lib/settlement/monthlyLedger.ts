@@ -44,6 +44,8 @@ export type MonthLedger = {
   cashSpend: number;
   officeExpense: number;
   memo: string | null;
+  /** 기사별 콜 수 (같은 기사가 여러 차량을 운행해도 1명으로 합친다) */
+  byDriver: { name: string; plates: string[]; calls: number; own: number }[];
   /** 월말 기준 조운화 이사가 들고 있는 시제 */
   directorCash: number;
   /** 상세 내역이 있는 항목 (정산표에서는 상세 합계를 보여주고 직접 입력을 막는다) */
@@ -76,6 +78,22 @@ export async function ledgerMonths(db: SupabaseClient): Promise<string[]> {
   for (const r of runs as { service_date: string }[]) set.add(String(r.service_date).slice(0, 7));
   for (const r of [...(led ?? []), ...(vExp as { month: string }[])]) set.add(String(r.month));
   return [...set].sort().reverse();
+}
+
+/** 기사 이름별 자체 배차 콜·외부에서 받은 콜 (차량 번호는 뒤 4자리) */
+function driverSummary(units: { plate: string; operator: string; driverName: string | null; total: { calls: number; own: number } }[]) {
+  const by = new Map<string, { name: string; plates: string[]; calls: number; own: number }>();
+  for (const u of units) {
+    if (!u.total.calls && !u.total.own) continue;
+    const name = u.driverName || u.operator || u.plate;
+    const d = by.get(name) ?? { name, plates: [], calls: 0, own: 0 };
+    const plate = u.plate.slice(-4);
+    if (!d.plates.includes(plate)) d.plates.push(plate);
+    d.calls += u.total.calls;
+    d.own += u.total.own;
+    by.set(name, d);
+  }
+  return [...by.values()].map((d) => ({ ...d, plates: d.plates.sort() })).sort((a, b) => b.calls - a.calls || b.own - a.own || a.name.localeCompare(b.name, "ko"));
 }
 
 /** 차량 1대당 평균 콜에서 빼는 기사 (가끔 운행: 이 기사의 차량과 운행 건을 뺀다) */
@@ -148,6 +166,7 @@ export async function loadMonthLedger(db: SupabaseClient, month: string): Promis
     ownCallCount: driverPayOverridden ? 0 : report.vehicles.reduce((s, v) => s + v.total.own, 0),
     remain: kkdayNet + ownCallIncome - cost - driverPay - installment - cashExpense - cashSpend - officeExpense,
     ownCalls: report.vehicles.reduce((s, v) => s + v.total.calls, 0),
+    byDriver: driverSummary(report.vehicles),
     ...avgVehicles(report.vehicles, jiipRows ?? [], rosterRows ?? []),
     vehicleKkday: report.vehicles.reduce((t, v) => {
       const k = kkdayTotals(v.rows);
