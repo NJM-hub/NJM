@@ -39,10 +39,10 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const { from, to } = monthRange(month);
 
   // 기사가 외부에서 받은 콜로 회사에 낸 금액: 기사 지급에서 빼지 않고 따로 받는 돈이므로 수익에 더한다
-  const ownIncome = -ext.inCalls.filter((c) => !c.cash).reduce((s, c) => s + c.settleAmount, 0);
+  const ownIncome = r.ownCallIncome;
   const revenue = r.kkdayNet + ownIncome;
   const driverTotal = r.cost + r.driverPay;
-  const remain = r.remain + ownIncome;
+  const remain = r.remain;
   const totalSpend = driverTotal + r.installment + r.officeExpense + r.cashExpense + r.cashSpend;
   const outCalls = ext.out.length;
   // 외부로 넘긴 콜: KKday 금액(부가세 제외) − 외부 업체에 준 금액 (준 금액은 원천·현금 지출 안에 들어 있다)
@@ -54,7 +54,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const vk = r.vehicleKkday;
   const ownDiff = vk.diff;
   // 기사들이 외부에서 받은 콜: 회사에 낸 금액이 그대로 남는 돈
-  const inCount = ext.inCalls.filter((c) => !c.cash).length;
+  const inCount = r.ownCallCount;
   const per = (n: number, c: number) => (c ? Math.round(n / c) : 0);
   const cnt = (n: number) => n.toLocaleString("ko-KR");
   // 원천·현금 지출은 조운화 이사에게 준 돈: 외부콜 비용·직원 급여(직접 입력)을 쓰고 남은 돈이 이사 지출
@@ -114,7 +114,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
               <button className="btn">저장</button>
             </form>
           )}
-          <p className="mt-2 text-xs text-gray-500">기사 외부 콜 입금은 기사 지급에서 빼지 않고 따로 받는 돈이라 수익에 더했습니다 (정산·세무의 남은 차액에는 들어 있지 않습니다). 기사 지급·비용·할부금·사무실 지출은 차량별 월정산과 정산·세무에서 자동으로 옮겨집니다. 상세 내역이 있는 항목은 지출 상세에서 고칩니다.</p>
+          <p className="mt-2 text-xs text-gray-500">기사 외부 콜 입금은 기사 지급에서 빼지 않고 따로 받는 돈이라 수익에 더했습니다. 기사 지급·비용·할부금·사무실 지출은 차량별 월정산과 정산·세무에서 자동으로 옮겨집니다. 상세 내역이 있는 항목은 지출 상세에서 고칩니다.</p>
         </ReadOnly>
       </div>
 
