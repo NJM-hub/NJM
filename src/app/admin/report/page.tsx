@@ -55,8 +55,6 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const ownDiff = vk.diff;
   // 기사들이 외부에서 받은 콜: 회사에 낸 금액이 그대로 남는 돈
   const inCount = ext.inCalls.filter((c) => !c.cash).length;
-  const sumCalls = vk.count + outCalls + inCount;
-  const sumDiff = ownDiff + extDiff + ownIncome;
   const per = (n: number, c: number) => (c ? Math.round(n / c) : 0);
   const cnt = (n: number) => n.toLocaleString("ko-KR");
   // 원천·현금 지출은 조운화 이사에게 준 돈: 외부콜 비용·직원 급여 등(직접 입력)을 쓰고 남은 돈이 이사 지출
@@ -139,10 +137,6 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
               <td>기사들이 외부에서 받은 콜<div className="text-xs text-gray-500">기사가 회사에 낸 금액이 그대로 남은 수익</div></td>
               <td className="text-right">{cnt(inCount)}</td><td className="text-right">{won(ownIncome)}</td><td className="text-right">-</td>
               <td className="text-right font-medium">{signed(ownIncome)}</td><td className="text-right font-medium">{signed(per(ownIncome, inCount))}</td>
-            </tr>
-            <tr className="font-semibold">
-              <td>합계<div className="text-xs font-normal text-gray-500">할부금·사무실·직원 급여·이사 지출은 빼기 전</div></td><td className="text-right">{cnt(sumCalls)}</td><td /><td />
-              <td className="text-right">{signed(sumDiff)}</td><td className="text-right">{signed(per(sumDiff, sumCalls))}</td>
             </tr>
           </tbody>
         </table>
