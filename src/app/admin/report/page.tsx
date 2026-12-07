@@ -44,16 +44,17 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const driverTotal = r.cost + r.driverPay + ownIncome;
   const totalSpend = driverTotal + r.installment + r.officeExpense + r.cashExpense + r.cashSpend;
   const outCalls = ext.out.length;
-  const calls = r.ownCalls + outCalls;
-  const perCall = calls ? Math.round(r.remain / calls) : 0;
   // 외부로 넘긴 콜: KKday 금액(부가세 제외) − 외부 업체에 준 금액 (준 금액은 원천·현금 지출 안에 들어 있다)
   const extNet = ext.out.reduce((s, c) => s + (c.kkdayNet ?? 0), 0);
   const extFare = ext.out.reduce((s, c) => s + c.fare, 0);
   const extDiff = extNet - extFare;
   // 기사 운행(자체 배차): 외부 콜 몫을 뺀 KKday 수익 + 기사 외부 콜 입금 − 기사 지급(비용 포함)
-  const ownRevenue = r.kkdayNet - extNet + ownIncome;
+  const ownRevenue = r.kkdayNet - extNet;
   const ownDiff = ownRevenue - driverTotal;
-  const fixed = r.installment + r.officeExpense + r.cashExpense + r.cashSpend - extFare;
+  // 기사들이 외부에서 받은 콜: 회사에 낸 금액이 그대로 남는 돈
+  const inCount = ext.inCalls.filter((c) => !c.cash).length;
+  const sumCalls = r.ownCalls + outCalls + inCount;
+  const sumDiff = ownDiff + extDiff + ownIncome;
   const per = (n: number, c: number) => (c ? Math.round(n / c) : 0);
   const cnt = (n: number) => n.toLocaleString("ko-KR");
   // 원천·현금 지출은 조운화 이사에게 준 돈: 외부콜 비용·직원 급여 등(직접 입력)을 쓰고 남은 돈이 이사 지출
@@ -87,7 +88,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         <table className="w-full text-sm">
           <tbody className="divide-y divide-gray-100">
             <Line label="KKday 수익 (부가세 제외)" amount={r.kkdayNet} minus={false} note={`정산 금액 ${won(r.kkdayAmount)}`} />
-            <Line label="기사 외부 콜 입금" amount={ownIncome} minus={false} note={`기사들이 외부에서 따로 받은 콜 ${cnt(ext.inCalls.filter((c) => !c.cash).length)}건, 회사에 낸 금액`} />
+            <Line label="기사 외부 콜 입금" amount={ownIncome} minus={false} note={`기사들이 외부에서 따로 받은 콜 ${cnt(inCount)}건, 회사에 낸 금액`} />
             <tr className="font-semibold"><td className="py-2">총 수익</td><td className="py-2 text-right tabular-nums">{won(revenue)}</td></tr>
             <Line label="기사 지급 (비용 포함)" amount={driverTotal} note={`기사 지급 ${won(r.driverPay + ownIncome)} · 비용 ${won(r.cost)}`} />
             <Line label="차량 할부금" amount={r.installment} />
@@ -123,7 +124,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           <thead><tr><th>구분</th><th className="text-right">콜 수</th><th className="text-right">수익</th><th className="text-right">지급</th><th className="text-right">차액</th><th className="text-right">콜당</th></tr></thead>
           <tbody>
             <tr>
-              <td>기사 운행 (자체 배차)<div className="text-xs text-gray-500">KKday {won(r.kkdayNet - extNet)} + 기사 외부 콜 입금 {won(ownIncome)} − 기사 지급(비용 포함)</div></td>
+              <td>기사 운행 (자체 배차)<div className="text-xs text-gray-500">KKday(부가세 제외, 외부로 넘긴 콜 몫 제외) − 기사 지급(비용 포함)</div></td>
               <td className="text-right">{cnt(r.ownCalls)}</td><td className="text-right">{won(ownRevenue)}</td><td className="text-right">{won(driverTotal)}</td>
               <td className="text-right font-medium">{signed(ownDiff)}</td><td className="text-right font-medium">{signed(per(ownDiff, r.ownCalls))}</td>
             </tr>
@@ -133,13 +134,13 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
               <td className="text-right font-medium">{signed(extDiff)}</td><td className="text-right font-medium">{signed(per(extDiff, outCalls))}</td>
             </tr>
             <tr>
-              <td>고정 지출<div className="text-xs text-gray-500">할부금 · 사무실 · 직원 급여 등 · 조운화 이사 지출</div></td>
-              <td className="text-right">{cnt(calls)}</td><td className="text-right">-</td><td className="text-right">{won(fixed)}</td>
-              <td className="text-right font-medium">{signed(-fixed)}</td><td className="text-right font-medium">{signed(per(-fixed, calls))}</td>
+              <td>기사들이 외부에서 받은 콜<div className="text-xs text-gray-500">기사가 회사에 낸 금액이 그대로 남은 수익</div></td>
+              <td className="text-right">{cnt(inCount)}</td><td className="text-right">{won(ownIncome)}</td><td className="text-right">-</td>
+              <td className="text-right font-medium">{signed(ownIncome)}</td><td className="text-right font-medium">{signed(per(ownIncome, inCount))}</td>
             </tr>
             <tr className="font-semibold">
-              <td>합계 (월 차액)</td><td className="text-right">{cnt(calls)}</td><td /><td />
-              <td className="text-right">{signed(r.remain)}</td><td className="text-right">{signed(perCall)}</td>
+              <td>합계<div className="text-xs font-normal text-gray-500">할부금·사무실·직원 급여·이사 지출은 빼기 전</div></td><td className="text-right">{cnt(sumCalls)}</td><td /><td />
+              <td className="text-right">{signed(sumDiff)}</td><td className="text-right">{signed(per(sumDiff, sumCalls))}</td>
             </tr>
           </tbody>
         </table>
