@@ -56,7 +56,10 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const fixed = r.installment + r.officeExpense + r.cashExpense + r.cashSpend - extFare;
   const per = (n: number, c: number) => (c ? Math.round(n / c) : 0);
   const cnt = (n: number) => n.toLocaleString("ko-KR");
+  // 원천·현금 지출은 조운화 이사에게 준 돈: 외부콜 비용·직원 급여 등(직접 입력)을 쓰고 남은 돈이 이사 지출
+  const pool = r.cashExpense + r.cashSpend;
   const itemTotal = items.reduce((s, i) => s + i.amount, 0);
+  const directorSpend = pool - extFare - itemTotal;
 
   return (
     <div className="space-y-6">
@@ -91,8 +94,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
             <Line label="기사 지급 (비용 포함)" amount={driverTotal} note={`기사 지급 ${won(r.driverPay + ownIncome)} · 비용 ${won(r.cost)}`} />
             <Line label="차량 할부금" amount={r.installment} />
             <Line label="사무실 지출" amount={r.officeExpense} />
-            <Line label="원천 지출" amount={r.cashExpense} />
-            <Line label="현금 지출" amount={r.cashSpend} />
+            <Line label="원천·현금 지출 (조운화 이사 지급)" amount={pool} note={`원천 ${won(r.cashExpense)} · 현금 ${won(r.cashSpend)} — 아래 사용 내역 참고`} />
             <tr className="font-semibold"><td className="py-2">총 지출</td><td className="py-2 text-right tabular-nums">− {won(totalSpend)}</td></tr>
             <tr className="text-base font-bold"><td className="py-2">월 차액</td><td className="py-2 text-right tabular-nums">{signed(r.remain)}</td></tr>
           </tbody>
@@ -133,7 +135,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
               <td className="text-right font-medium">{signed(extDiff)}</td><td className="text-right font-medium">{signed(per(extDiff, outCalls))}</td>
             </tr>
             <tr>
-              <td>고정 지출<div className="text-xs text-gray-500">할부금 · 사무실 · 원천·현금 지출 중 외부 콜 지급을 뺀 나머지</div></td>
+              <td>고정 지출<div className="text-xs text-gray-500">할부금 · 사무실 · 직원 급여 등 · 조운화 이사 지출</div></td>
               <td className="text-right">{cnt(calls)}</td><td className="text-right">-</td><td className="text-right">{won(fixed)}</td>
               <td className="text-right font-medium">{signed(-fixed)}</td><td className="text-right font-medium">{signed(per(-fixed, calls))}</td>
             </tr>
@@ -147,14 +149,20 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
 
       <div className="card overflow-x-auto !p-0">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4">
-          <h2 className="font-semibold">총 지출 내역서</h2>
-          <div className="text-sm">
-            내역서 합계 <b>{won(itemTotal)}</b>
-            {items.length > 0 && itemTotal !== totalSpend && (
-              <span className="ml-2 text-amber-700">(총 지출과 {won(totalSpend - itemTotal)} 차이)</span>
-            )}
-          </div>
+          <h2 className="font-semibold">원천·현금 지출 사용 내역 (조운화 이사)</h2>
+          <div className="text-sm">받은 돈 (원천 + 현금) <b>{won(pool)}</b></div>
         </div>
+        <table className="table mt-2 max-w-2xl">
+          <tbody>
+            <tr><td>원천 지출</td><td className="text-right tabular-nums">{won(r.cashExpense)}</td></tr>
+            <tr><td>현금 지출</td><td className="text-right tabular-nums">{won(r.cashSpend)}</td></tr>
+            <tr className="font-semibold"><td>받은 돈 합계</td><td className="text-right tabular-nums">{won(pool)}</td></tr>
+            <tr><td>외부콜 비용 <span className="text-xs text-gray-500">(외부로 넘긴 콜 {cnt(outCalls)}건, 자동)</span></td><td className="text-right tabular-nums">− {won(extFare)}</td></tr>
+            {items.length > 0 && <tr><td>직원 급여 등 <span className="text-xs text-gray-500">(아래 직접 입력 {items.length}건)</span></td><td className="text-right tabular-nums">− {won(itemTotal)}</td></tr>}
+            <tr className="text-base font-bold"><td>조운화 이사 지출 <span className="text-xs font-normal text-gray-500">(남은 돈)</span></td><td className="text-right tabular-nums">{signed(directorSpend)}</td></tr>
+          </tbody>
+        </table>
+        <h3 className="px-4 pt-4 text-sm font-semibold">직원 급여 등 직접 입력</h3>
         <ReadOnly on={readOnly}>
         <table className="table mt-2">
           <thead><tr><th className="w-40">날짜</th><th>항목</th><th className="text-right">금액</th><th>메모</th><th /></tr></thead>
@@ -183,7 +191,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
             })}
             <tr className="bg-gray-50">
               <td><input form="rep-add" type="date" name="spent_on" min={from} max={to} className="input w-36" /></td>
-              <td><input form="rep-add" name="label" placeholder="항목 (예: 기사 급여, 보험료)" required className="input w-full min-w-40" /></td>
+              <td><input form="rep-add" name="label" placeholder="항목 (예: 직원 급여 홍길동)" required className="input w-full min-w-40" /></td>
               <td className="text-right"><input form="rep-add" name="amount" placeholder="0" inputMode="numeric" required className="input w-32 text-right" /></td>
               <td><input form="rep-add" name="memo" placeholder="메모" className="input w-full min-w-32" /></td>
               <td>
@@ -196,7 +204,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           </tbody>
         </table>
         </ReadOnly>
-        <p className="px-4 pb-4 text-xs text-gray-500">내역서는 설명용이며 월 차액 계산에는 들어가지 않습니다.</p>
+        <p className="px-4 pb-4 text-xs text-gray-500">받은 돈에서 외부콜 비용과 직접 입력한 금액을 빼고 남은 돈을 조운화 이사 지출로 봅니다. 나누어 보여 주기만 하므로 월 차액은 바뀌지 않습니다. 원천·현금 금액은 지출 상세에서 지금처럼 입력합니다.</p>
       </div>
     </div>
   );
