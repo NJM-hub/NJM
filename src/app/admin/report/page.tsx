@@ -55,6 +55,8 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const ownDiff = vk.diff;
   // 기사들이 외부에서 받은 콜: 회사에 낸 금액이 그대로 남는 돈
   const inCount = r.ownCallCount;
+  const reviewers = r.byDriver.filter((d) => d.reviews + d.prevReviews > 0)
+    .sort((a, b) => b.reviews + b.prevReviews - (a.reviews + a.prevReviews) || a.name.localeCompare(b.name, "ko"));
   const per = (n: number, c: number) => (c ? Math.round(n / c) : 0);
   const cnt = (n: number) => n.toLocaleString("ko-KR");
   // 원천·현금 지출은 조운화 이사에게 준 돈: 외부콜 비용·직원 급여(직접 입력)을 쓰고 남은 돈이 이사 지출
@@ -245,6 +247,36 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
                 <td className="px-3 py-2">합계 ({r.byDriver.length}명)</td><td />
                 <td className="px-3 py-2 text-right">{cnt(r.byDriver.reduce((s, d) => s + d.calls, 0))}</td>
                 <td className="px-3 py-2 text-right">{cnt(r.byDriver.reduce((s, d) => s + d.own, 0))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+
+      <div className="card overflow-x-auto !p-0">
+        <h2 className="px-4 pt-4 font-semibold">{monthLabel(month)} 기사별 굿리뷰</h2>
+        <table className="table mt-2">
+          <thead><tr><th>기사</th><th>차량</th><th className="text-right">굿리뷰</th><th className="text-right">금액</th></tr></thead>
+          <tbody>
+            {reviewers.map((d) => (
+              <tr key={d.name}>
+                <td className="font-medium">{d.name}</td>
+                <td className="text-gray-600">{d.plates.join(", ")}</td>
+                <td className="text-right tabular-nums">
+                  {cnt(d.reviews + d.prevReviews)}개
+                  {d.prevReviews > 0 && <div className="text-xs text-gray-500">지난달 운행분 {d.prevReviews}개 포함</div>}
+                </td>
+                <td className="text-right tabular-nums">{won(d.reviewAmount)}</td>
+              </tr>
+            ))}
+            {!reviewers.length && <tr><td colSpan={4} className="text-gray-500">이번 달 굿리뷰가 없습니다.</td></tr>}
+          </tbody>
+          {reviewers.length > 0 && (
+            <tfoot>
+              <tr className="font-semibold">
+                <td className="px-3 py-2">합계 ({reviewers.length}명)</td><td />
+                <td className="px-3 py-2 text-right">{cnt(reviewers.reduce((s, d) => s + d.reviews + d.prevReviews, 0))}개</td>
+                <td className="px-3 py-2 text-right">{won(reviewers.reduce((s, d) => s + d.reviewAmount, 0))}</td>
               </tr>
             </tfoot>
           )}

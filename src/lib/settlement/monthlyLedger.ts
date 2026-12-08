@@ -45,7 +45,7 @@ export type MonthLedger = {
   officeExpense: number;
   memo: string | null;
   /** 기사별 콜 수 (같은 기사가 여러 차량을 운행해도 1명으로 합친다) */
-  byDriver: { name: string; plates: string[]; calls: number; own: number }[];
+  byDriver: { name: string; plates: string[]; calls: number; own: number; reviews: number; prevReviews: number; reviewAmount: number }[];
   /** 월말 기준 조운화 이사가 들고 있는 시제 */
   directorCash: number;
   /** 상세 내역이 있는 항목 (정산표에서는 상세 합계를 보여주고 직접 입력을 막는다) */
@@ -81,16 +81,25 @@ export async function ledgerMonths(db: SupabaseClient): Promise<string[]> {
 }
 
 /** 기사 이름별 자체 배차 콜·외부에서 받은 콜 (차량 번호는 뒤 4자리) */
-function driverSummary(units: { plate: string; operator: string; driverName: string | null; total: { calls: number; own: number } }[]) {
-  const by = new Map<string, { name: string; plates: string[]; calls: number; own: number }>();
+function driverSummary(units: {
+  plate: string; operator: string; driverName: string | null; total: { calls: number; own: number };
+  rows: { reviewBonus?: number }[]; prevReviews: { amount: number }[];
+}[]) {
+  type D = { name: string; plates: string[]; calls: number; own: number; reviews: number; prevReviews: number; reviewAmount: number };
+  const by = new Map<string, D>();
   for (const u of units) {
-    if (!u.total.calls && !u.total.own) continue;
+    const cur = u.rows.filter((r) => r.reviewBonus);
+    if (!u.total.calls && !u.total.own && !cur.length && !u.prevReviews.length) continue;
     const name = u.driverName || u.operator || u.plate;
-    const d = by.get(name) ?? { name, plates: [], calls: 0, own: 0 };
+    const d = by.get(name) ?? { name, plates: [], calls: 0, own: 0, reviews: 0, prevReviews: 0, reviewAmount: 0 };
     const plate = u.plate.slice(-4);
     if (!d.plates.includes(plate)) d.plates.push(plate);
     d.calls += u.total.calls;
     d.own += u.total.own;
+    // 굿리뷰: 이번 달 운행분 + 지난달 운행분을 이번 달 시트에서 받은 것 (차량별 월정산 굿리뷰 합계와 같다)
+    d.reviews += cur.length;
+    d.prevReviews += u.prevReviews.length;
+    d.reviewAmount += cur.reduce((s, r) => s + (r.reviewBonus ?? 0), 0) + u.prevReviews.reduce((s, x) => s + x.amount, 0);
     by.set(name, d);
   }
   return [...by.values()].map((d) => ({ ...d, plates: d.plates.sort() })).sort((a, b) => b.calls - a.calls || b.own - a.own || a.name.localeCompare(b.name, "ko"));
