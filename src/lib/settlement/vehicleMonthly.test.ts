@@ -149,3 +149,24 @@ describe("시트에 적힌 이름·차량 그대로 정산 (12/10 차수영 9754
     ]);
   });
 });
+
+describe("기사 이름 기준으로 합치기 (11월)", () => {
+  it("같은 기사의 여러 차량 줄을 가장 최근 운행 차량 하나로 모은다", async () => {
+    const { mergeByDriver } = await import("./vehicleMonthly");
+    const r = (id: string, vehicleId: string, plate: string, driverName: string, serviceDate: string, settleOperator = ""): VehicleMonthRow =>
+      ({ id, serviceDate, vehicleId, plate, driverName, operator: driverName, settleOperator, tripType: "공항 픽업", source: null, amount: 40000 });
+    const rows = [
+      r("1", "v9756", "161하9756", "정림건", "2026-11-20"),
+      r("2", "v9661", "161허9661", "동효천", "2026-11-20"),
+      r("3", "v9661", "161허9661", "정림건", "2026-11-26", "정림건"),
+      r("4", "v9688", "161허9688", "동효천", "2026-11-27", "동효천"),
+    ];
+    const moved = mergeByDriver(rows);
+    expect(summarizeVehicleMonth(rows).map((v) => [v.plate, v.driverName, v.total.calls])).toEqual([
+      ["161허9661", "정림건", 2],
+      ["161허9688", "동효천", 2],
+    ]);
+    expect(moved.get("v9756")).toBe("v9661~정림건");
+    expect(moved.get("v9661")).toBe("v9688~동효천");
+  });
+});

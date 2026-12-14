@@ -9,7 +9,7 @@ import { normalizeTripType } from "@/lib/trip";
 import { parseDriverCell } from "@/lib/kkday/sheet";
 import { isJiipOn, vehicleFare } from "./fare";
 import {
-  MERGE_HOME, mergeIntoHomeVehicle, OWN_CALL, assignSettleOperators, cashOrderAmount, computePayout, ownCallAmount, settleKey, summarizeVehicleMonth, tripKind,
+  MERGE_BY_DRIVER, MERGE_HOME, mergeByDriver, mergeIntoHomeVehicle, OWN_CALL, assignSettleOperators, cashOrderAmount, computePayout, ownCallAmount, settleKey, summarizeVehicleMonth, tripKind,
   type Expenses, type Payout, type VehicleMonth, type VehicleMonthRow,
 } from "./vehicleMonthly";
 
@@ -220,6 +220,7 @@ export async function loadVehicleMonth(db: SupabaseClient, month: string): Promi
   }
 
   if (MERGE_HOME[month]) mergeIntoHomeVehicle(vehicleRows, MERGE_HOME[month]);
+  if (MERGE_BY_DRIVER.has(month)) mergeByDriver(vehicleRows);
 
   const tax = withholdingOf(settings);
 
@@ -235,7 +236,9 @@ export async function loadVehicleMonth(db: SupabaseClient, month: string): Promi
         const label = parseDriverCell(x.driver_label);
         const name = canonicalDriver(ko(label?.kind === "vehicle" ? label.driverName : x.driver_label), aliases);
         const cands = units.filter((u) => u.vehicleId === x.vehicle_id);
-        const u = cands.find((c) => name && c.driverName === name) ?? cands.find((c) => c.key === c.vehicleId) ?? cands[0];
+        // 차량을 합친 달은 같은 이름의 정산이 다른 차량에 있을 수 있다
+        const u = cands.find((c) => name && c.driverName === name) ?? (MERGE_BY_DRIVER.has(month) ? units.find((c) => name && c.driverName === name) : undefined)
+          ?? cands.find((c) => c.key === c.vehicleId) ?? cands[0];
         if (!u) continue;
         prevOf.set(u.key, [...(prevOf.get(u.key) ?? []), { bookingNo: x.booking_no, serviceDate: x.serviceDate, amount: x.amount }]);
       }

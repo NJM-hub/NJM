@@ -193,6 +193,48 @@ export function mergeIntoHomeVehicle(rows: VehicleMonthRow[], drivers: "all" | s
   }
 }
 
+/**
+ * 기사 이름 기준으로 한 줄에 합치는 달: 같은 기사가 여러 차량을 운행했으면 모두 가장 최근에 운행한 차량 정산으로 모은다.
+ * (11월: 정림건 9756 → 9661, 동효천 9661 → 9688, Henry 9721·9759, 손학송, 김세곤 등)
+ */
+export const MERGE_BY_DRIVER = new Set(["2026-11"]);
+
+/** 정산 줄의 기사 이름 */
+const rowDriver = (r: VehicleMonthRow) => r.settleOperator || r.driverName || null;
+
+/**
+ * 같은 기사의 줄을 가장 최근 운행 차량 하나로 모은다. 그 차량의 담당 기사면 기본 줄, 아니면 그 기사 이름 줄.
+ * 돌려주는 값: 옮긴 정산 단위 키 → 새 키 (비용을 합칠 때 쓴다)
+ */
+export function mergeByDriver(rows: VehicleMonthRow[]): Map<string, string> {
+  const mainOf = new Map<string, string>();
+  for (const r of rows) if (!r.settleOperator && r.driverName && !mainOf.has(r.vehicleId)) mainOf.set(r.vehicleId, r.driverName);
+  const byDriver = new Map<string, VehicleMonthRow[]>();
+  for (const r of rows) {
+    const d = rowDriver(r);
+    if (d) byDriver.set(d, [...(byDriver.get(d) ?? []), r]);
+  }
+  const moved = new Map<string, string>();
+  for (const [driver, list] of byDriver) {
+    if (new Set(list.map((r) => r.vehicleId)).size < 2) continue;
+    // 가장 최근 운행 날짜의 차량 (직접 추가 항목보다 배차 건 우선)
+    const runs = list.filter((r) => !r.manualSource);
+    const latest = [...(runs.length ? runs : list)].sort((a, b) => b.serviceDate.localeCompare(a.serviceDate))[0];
+    const target = latest.vehicleId;
+    const op = mainOf.get(target) === driver ? "" : driver;
+    for (const r of list) {
+      const from = settleKey(r.vehicleId, r.settleOperator ?? "");
+      const to = settleKey(target, op);
+      if (from !== to) moved.set(from, to);
+      r.vehicleId = target;
+      r.plate = latest.plate;
+      r.settleOperator = op;
+      r.driverName = driver;
+    }
+  }
+  return moved;
+}
+
 /** 정산 단위 키 (URL·선택 값에 쓴다) */
 export const settleKey = (vehicleId: string, operator = "") => (operator ? `${vehicleId}~${operator}` : vehicleId);
 
