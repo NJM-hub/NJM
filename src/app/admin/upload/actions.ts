@@ -6,6 +6,9 @@ import type { ParsedBooking } from "@/lib/kkday/parse";
 
 export type SaveResult = { ok: true; count: number; dates: string[] } | { ok: false; error: string };
 
+/** "＋180000 대표님 jc-2026-12-15-1030-x" → "대표님 jc-2026-12-15-1030-x" */
+const stripCashPrefix = (no: string) => no.replace(/^\s*[+＋]\s*\d[\d,]*\s*/, "");
+
 export async function saveBookings(filename: string, rows: ParsedBooking[]): Promise<SaveResult> {
   const { supabase, user } = await assertAdmin();
   if (!Array.isArray(rows) || rows.length === 0) return { ok: false, error: "저장할 예약이 없습니다." };
@@ -51,6 +54,14 @@ export async function saveBookings(filename: string, rows: ParsedBooking[]): Pro
     source: r.source ?? null,
     raw: r.raw,
   });
+
+  // 받은 금액을 앞에 붙여 둔 현금 오더("＋180000 대표님 jc-…")는 시트를 다시 적용해도 그 번호를 유지한다
+  const { data: cashRows } = await supabase.from("bookings").select("booking_no,service_date").in("service_date", dates).or("booking_no.like.＋%,booking_no.like.+%");
+  const cashNo = new Map((cashRows ?? []).map((b) => [`${stripCashPrefix(b.booking_no as string)}|${b.service_date}`, b.booking_no as string]));
+  for (const r of valid) {
+    const keep = r.bookingNo && cashNo.get(`${r.bookingNo}|${r.serviceDate}`);
+    if (keep) r.bookingNo = keep;
+  }
 
   // 예약번호가 있는 건은 (예약번호, 이용일) 기준으로 덮어쓰기, 없는 건은 새로 추가
   const withNo = valid.filter((r) => r.bookingNo).map(toRow);

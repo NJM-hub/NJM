@@ -119,7 +119,12 @@ function airportOf(name: string | null): { iata: string; label: string; terminal
 
 /** 이용 시간 칸: 문자열 "2026-09-28 11:00:00（GMT）+09:00", 엑셀 날짜(초 단위 오차 포함), 또는 날짜 없는 "15点出发" 등 */
 function pickupTimeOf(c: Cell, sheetDate: string | null): string | null {
-  if (c instanceof Date) return kkTime(new Date(Math.round(c.getTime() / 60000) * 60000));
+  if (c instanceof Date) {
+    const d = new Date(Math.round(c.getTime() / 60000) * 60000);
+    // 날짜 없이 시간만 적힌 칸 (엑셀 1899-12-30 + 시간): 그 시트 날짜로
+    if (d.getUTCFullYear() < 1950) return sheetDate ? `${sheetDate}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:00+09:00` : null;
+    return kkTime(d);
+  }
   if (typeof c === "number") {
     // 엑셀에서 숫자로 바뀐 "17.05" / "8.3"
     const h = Math.floor(c);

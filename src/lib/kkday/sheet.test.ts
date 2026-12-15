@@ -178,3 +178,19 @@ describe("기사 자체 콜 (표 아래 기사별 칸)", () => {
     expect(parseOwnCallText("1100 送机 江南").charterFare).toBeNull();
   });
 });
+
+describe("시간만 적힌 이용 시간 칸 (12/15 대표님 jc)", () => {
+  it("엑셀 1899-12-30 + 시간은 그 시트 날짜의 시간으로 읽는다", () => {
+    const x = [...rows.map((r) => [...r])];
+    const hdr = x[h];
+    const row = hdr.map(() => null as unknown as string);
+    row[hdr.indexOf("订单编号")] = "＋180000 대표님 jc";
+    row[hdr.indexOf("driver")] = "170000";
+    row[hdr.indexOf("行程类型")] = "送机";
+    (row as unknown[])[hdr.indexOf("用车时间")] = new Date(Date.UTC(1899, 11, 30, 10, 30));
+    x.splice(h + 1, 0, row);
+    const b = parseDispatchSheet(x as never, h).bookings.find((y) => y.bookingNo?.startsWith("＋180000"))!;
+    expect(b.pickupAt).toBe(`${bookings[0].serviceDate}T10:30:00+09:00`);
+    expect(b.sheetDriver).toMatchObject({ kind: "external", fare: 170000 });
+  });
+});

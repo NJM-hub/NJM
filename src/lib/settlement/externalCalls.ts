@@ -123,6 +123,14 @@ export async function loadExternalCalls(db: SupabaseClient, month: string) {
     for (const s of st ?? []) amountOf.set(s.booking_no as string, (amountOf.get(s.booking_no as string) ?? 0) + (s.amount as number));
   }
   for (const c of out) {
+    // 회사가 현금으로 받은 오더(예약번호 칸 "＋180000"): 받은 금액 그대로 (부가세 없음)
+    const cash = cashOrderAmount(c.bookingNo);
+    if (cash != null) {
+      c.kkdayAmount = cash;
+      c.kkdayNet = cash;
+      c.diff = cash - c.fare;
+      continue;
+    }
     // 직접 적어 둔 실제 받은 금액이 있으면 그 금액, 없으면 정산내역서 금액
     const a = c.kkdayAmount ?? (c.bookingNo ? amountOf.get(c.bookingNo) : undefined);
     if (a == null) continue;
