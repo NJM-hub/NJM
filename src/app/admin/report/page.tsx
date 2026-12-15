@@ -38,11 +38,10 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   ]);
   if (error) throw new Error(error.message);
   if (rErr) throw new Error(rErr.message);
-  // 낮은 평점: 건수 많은 순, 같은 건수는 같은 순위 (입력한 순서 유지)
+  // 낮은 평점(1~2점): 직접 입력, 굿리뷰 표에 함께 표기
   type LowRating = { id: string; driver: string; r1: number; r2: number; memo: string | null };
   const ratings = ((ratingRows ?? []) as LowRating[]).map((x, i) => ({ ...x, total: x.r1 + x.r2, i }))
     .sort((a, b) => b.total - a.total || a.i - b.i);
-  const rankOf = (t: number) => ratings.findIndex((x) => x.total === t) + 1;
   const ratingDetail = (x: { r1: number; r2: number }) => [x.r1 ? `1점 ${x.r1}` : "", x.r2 ? `2점 ${x.r2}` : ""].filter(Boolean).join(", ");
   const items = (itemRows ?? []) as ReportItem[];
   const { from, to } = monthRange(month);
@@ -66,6 +65,14 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const inCount = r.ownCallCount;
   const reviewers = r.byDriver.filter((d) => d.reviews + d.prevReviews > 0)
     .sort((a, b) => b.reviews + b.prevReviews - (a.reviews + a.prevReviews) || a.name.localeCompare(b.name, "ko"));
+  // 굿리뷰 표에 1~2점 건수를 함께 (이름이 같은 기사에 붙이고, 굿리뷰가 없는 이름은 아래에 추가)
+  const lowOf = new Map<string, { r1: number; r2: number }>();
+  for (const x of ratings) { const o = lowOf.get(x.driver) ?? { r1: 0, r2: 0 }; lowOf.set(x.driver, { r1: o.r1 + x.r1, r2: o.r2 + x.r2 }); }
+  const reviewRows = [
+    ...reviewers.map((d) => ({ name: d.name, plates: d.plates, good: d.reviews + d.prevReviews, prev: d.prevReviews, amount: d.reviewAmount })),
+    ...[...lowOf.keys()].filter((n) => !reviewers.some((d) => d.name === n))
+      .map((n) => ({ name: n, plates: r.byDriver.find((d) => d.name === n)?.plates ?? [], good: 0, prev: 0, amount: 0 })),
+  ];
   // 대표님 오더 (담당자가 현금으로 받음, 회사로 들어오지 않아 월 차액에 넣지 않고 표기만)
   const bossOrders = [
     ...ext.inCalls.filter((c) => c.cash).map((c) => ({ id: c.id, date: c.date, who: [c.plate?.slice(-4), c.driverName].filter(Boolean).join(" "), content: c.content, got: c.settleAmount, paid: c.driverPay ?? 0 })),
@@ -301,46 +308,53 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
       <div className="card overflow-x-auto !p-0">
         <h2 className="px-4 pt-4 font-semibold">{monthLabel(month)} 기사별 굿리뷰</h2>
         <table className="table mt-2">
-          <thead><tr><th>기사</th><th>차량</th><th className="text-right">굿리뷰</th><th className="text-right">금액</th></tr></thead>
+          <thead><tr><th>기사</th><th>차량</th><th className="text-right">굿리뷰</th><th className="text-right">1~2점</th><th className="text-right">금액</th></tr></thead>
           <tbody>
-            {reviewers.map((d) => (
-              <tr key={d.name}>
-                <td className="font-medium">{d.name}</td>
-                <td className="text-gray-600">{d.plates.join(", ")}</td>
-                <td className="text-right tabular-nums">
-                  {cnt(d.reviews + d.prevReviews)}개
-                  {d.prevReviews > 0 && <div className="text-xs text-gray-500">지난달 운행분 {d.prevReviews}개 포함</div>}
-                </td>
-                <td className="text-right tabular-nums">{won(d.reviewAmount)}</td>
-              </tr>
-            ))}
-            {!reviewers.length && <tr><td colSpan={4} className="text-gray-500">이번 달 굿리뷰가 없습니다.</td></tr>}
+            {reviewRows.map((d) => {
+              const low = lowOf.get(d.name);
+              return (
+                <tr key={d.name}>
+                  <td className="font-medium">{d.name}</td>
+                  <td className="text-gray-600">{d.plates.join(", ") || "-"}</td>
+                  <td className="text-right tabular-nums">
+                    {d.good ? `${cnt(d.good)}개` : "-"}
+                    {d.prev > 0 && <div className="text-xs text-gray-500">지난달 운행분 {d.prev}개 포함</div>}
+                  </td>
+                  <td className="text-right tabular-nums">
+                    {low ? <span className="text-red-600">{low.r1 + low.r2}개</span> : "-"}
+                    {low && <div className="text-xs text-gray-500">{ratingDetail(low)}</div>}
+                  </td>
+                  <td className="text-right tabular-nums">{d.amount ? won(d.amount) : "-"}</td>
+                </tr>
+              );
+            })}
+            {!reviewRows.length && <tr><td colSpan={5} className="text-gray-500">이번 달 굿리뷰가 없습니다.</td></tr>}
           </tbody>
-          {reviewers.length > 0 && (
+          {reviewRows.length > 0 && (
             <tfoot>
               <tr className="font-semibold">
                 <td className="px-3 py-2">합계 ({reviewers.length}명)</td><td />
                 <td className="px-3 py-2 text-right">{cnt(reviewers.reduce((s, d) => s + d.reviews + d.prevReviews, 0))}개</td>
+                <td className="px-3 py-2 text-right">
+                  {ratings.reduce((s, x) => s + x.total, 0)}개
+                  <div className="text-xs font-normal text-gray-500">{ratingDetail({ r1: ratings.reduce((s, x) => s + x.r1, 0), r2: ratings.reduce((s, x) => s + x.r2, 0) }) || "-"}</div>
+                </td>
                 <td className="px-3 py-2 text-right">{won(reviewers.reduce((s, d) => s + d.reviewAmount, 0))}</td>
               </tr>
             </tfoot>
           )}
         </table>
-      </div>
-
-      <div className="card overflow-x-auto !p-0">
-        <h2 className="px-4 pt-4 font-semibold">{monthLabel(month)} 기사별 낮은 평점 (1~2점)</h2>
         <ReadOnly on={readOnly}>
-        <table className="table mt-2">
-          <thead><tr><th className="w-14">순위</th><th>기사</th><th className="text-right">건수</th><th className="w-20 text-right">1점</th><th className="w-20 text-right">2점</th><th>메모</th><th /></tr></thead>
+          <details className="px-4 pb-4">
+            <summary className="cursor-pointer text-sm text-blue-700">1~2점 입력·수정 (기사 이름은 위 표와 같게)</summary>
+        <table className="table">
+          <thead><tr><th>기사</th><th className="w-20 text-right">1점</th><th className="w-20 text-right">2점</th><th>메모</th><th /></tr></thead>
           <tbody>
             {ratings.map((x) => {
               const f = `rate-${x.id}`;
               return (
                 <tr key={x.id}>
-                  <td className="font-medium">{rankOf(x.total)}.</td>
                   <td><input form={f} name="driver" defaultValue={x.driver} className="input w-full min-w-28" /></td>
-                  <td className="whitespace-nowrap text-right font-medium">{x.total}건 <span className="text-xs font-normal text-gray-500">({ratingDetail(x)})</span></td>
                   <td className="text-right"><input form={f} name="r1" defaultValue={String(x.r1)} inputMode="numeric" className="input w-16 text-right" /></td>
                   <td className="text-right"><input form={f} name="r2" defaultValue={String(x.r2)} inputMode="numeric" className="input w-16 text-right" /></td>
                   <td><input form={f} name="memo" defaultValue={x.memo ?? ""} className="input w-full min-w-28" /></td>
@@ -359,9 +373,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
               );
             })}
             <tr className="bg-gray-50">
-              <td />
               <td><input form="rate-add" name="driver" placeholder="기사 (예: Henry, 외부업체)" required className="input w-full min-w-28" /></td>
-              <td />
               <td className="text-right"><input form="rate-add" name="r1" placeholder="0" inputMode="numeric" className="input w-16 text-right" /></td>
               <td className="text-right"><input form="rate-add" name="r2" placeholder="0" inputMode="numeric" className="input w-16 text-right" /></td>
               <td><input form="rate-add" name="memo" placeholder="메모" className="input w-full min-w-28" /></td>
@@ -373,20 +385,11 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
               </td>
             </tr>
           </tbody>
-          {ratings.length > 0 && (
-            <tfoot>
-              <tr className="font-semibold">
-                <td className="px-3 py-2" colSpan={2}>합계 ({ratings.length}명)</td>
-                <td className="px-3 py-2 text-right">{ratings.reduce((s, x) => s + x.total, 0)}건</td>
-                <td className="px-3 py-2 text-right">{ratings.reduce((s, x) => s + x.r1, 0)}</td>
-                <td className="px-3 py-2 text-right">{ratings.reduce((s, x) => s + x.r2, 0)}</td>
-                <td colSpan={2} />
-              </tr>
-            </tfoot>
-          )}
         </table>
+          </details>
         </ReadOnly>
       </div>
+
     </div>
   );
 }
