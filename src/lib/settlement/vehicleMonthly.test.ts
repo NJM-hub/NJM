@@ -172,7 +172,9 @@ describe("기사 이름 기준으로 합치기 (11월)", () => {
 });
 
 describe("1~2점 평점 2개 이상이면 굿리뷰 보상 제외", () => {
-  it("그 기사 줄의 굿리뷰 금액만 빼고 개수는 남긴다", async () => {
+  it("그 기사 줄의 굿리뷰 금액만 빼고 개수는 남긴다 (12월부터)", async () => {
+    const { LOW_RATING_FORFEIT_FROM } = await import("./vehicleMonthly");
+    expect(LOW_RATING_FORFEIT_FROM).toBe("2026-12");
     const { forfeitReviews } = await import("./vehicleMonthly");
     const r = (id: string, driverName: string, reviewBonus = 0): VehicleMonthRow =>
       ({ id, serviceDate: "2026-11-01", vehicleId: "v", plate: "9761", driverName, tripType: "공항 픽업", source: null, amount: 40000 + reviewBonus, reviewBonus });

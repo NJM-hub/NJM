@@ -239,6 +239,8 @@ export function mergeByDriver(rows: VehicleMonthRow[]): Map<string, string> {
 
 /** 한 달에 1~2점 평점을 이만큼 이상 받은 기사는 그 달 굿리뷰 보상을 주지 않는다 */
 export const LOW_RATING_FORFEIT = 2;
+/** 위 규칙을 적용하는 첫 달 (12/1부터 시행, 11월 이전 정산은 그대로) */
+export const LOW_RATING_FORFEIT_FROM = "2026-12";
 
 /** 굿리뷰 보상을 빼는 기사: 그 달 줄의 굿리뷰 금액을 0으로 (개수는 reviewForfeited 로 남긴다) */
 export function forfeitReviews(rows: VehicleMonthRow[], drivers: Set<string>) {

@@ -9,7 +9,7 @@ import { normalizeTripType } from "@/lib/trip";
 import { parseDriverCell } from "@/lib/kkday/sheet";
 import { isJiipOn, vehicleFare } from "./fare";
 import {
-  LOW_RATING_FORFEIT, MERGE_BY_DRIVER, MERGE_HOME, forfeitReviews, mergeByDriver, mergeIntoHomeVehicle, OWN_CALL, assignSettleOperators, cashOrderAmount, computePayout, ownCallAmount, settleKey, summarizeVehicleMonth, tripKind,
+  LOW_RATING_FORFEIT, LOW_RATING_FORFEIT_FROM, MERGE_BY_DRIVER, MERGE_HOME, forfeitReviews, mergeByDriver, mergeIntoHomeVehicle, OWN_CALL, assignSettleOperators, cashOrderAmount, computePayout, ownCallAmount, settleKey, summarizeVehicleMonth, tripKind,
   type Expenses, type Payout, type VehicleMonth, type VehicleMonthRow,
 } from "./vehicleMonthly";
 
@@ -228,7 +228,7 @@ export async function loadVehicleMonth(db: SupabaseClient, month: string): Promi
     const name = canonicalDriver(x.driver as string, aliases) ?? (x.driver as string);
     lowCount.set(name, (lowCount.get(name) ?? 0) + (x.r1 as number) + (x.r2 as number));
   }
-  const forfeited = new Set([...lowCount].filter(([, n]) => n >= LOW_RATING_FORFEIT).map(([k]) => k));
+  const forfeited = new Set(month >= LOW_RATING_FORFEIT_FROM ? [...lowCount].filter(([, n]) => n >= LOW_RATING_FORFEIT).map(([k]) => k) : []);
   forfeitReviews(vehicleRows, forfeited);
 
   const tax = withholdingOf(settings);
