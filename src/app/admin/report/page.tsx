@@ -6,7 +6,7 @@ import { ledgerMonths, loadMonthLedger } from "@/lib/settlement/monthlyLedger";
 import { loadExternalCalls } from "@/lib/settlement/externalCalls";
 import { cashOrderAmount } from "@/lib/settlement/vehicleMonthly";
 import { saveMonthLedger } from "../settlement/actions";
-import { addReportItem, deleteReportItem, saveDirectorCash, updateReportItem } from "./actions";
+import { addLowRating, addReportItem, deleteLowRating, deleteReportItem, saveDirectorCash, updateLowRating, updateReportItem } from "./actions";
 
 type ReportItem = { id: string; month: string; spent_on: string | null; label: string; amount: number; memo: string | null };
 
@@ -30,12 +30,20 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const { supabase, readOnly } = await requireViewer();
   const months = await ledgerMonths(supabase);
   const month = isMonth(sp.month) ? sp.month : (months[0] ?? new Date().toISOString().slice(0, 7));
-  const [r, ext, { data: itemRows, error }] = await Promise.all([
+  const [r, ext, { data: itemRows, error }, { data: ratingRows, error: rErr }] = await Promise.all([
     loadMonthLedger(supabase, month),
     loadExternalCalls(supabase, month),
     supabase.from("report_expense_items").select("*").eq("month", month).order("spent_on", { nullsFirst: false }).order("created_at"),
+    supabase.from("low_ratings").select("*").eq("month", month).order("created_at"),
   ]);
   if (error) throw new Error(error.message);
+  if (rErr) throw new Error(rErr.message);
+  // 낮은 평점: 건수 많은 순, 같은 건수는 같은 순위 (입력한 순서 유지)
+  type LowRating = { id: string; driver: string; r1: number; r2: number; memo: string | null };
+  const ratings = ((ratingRows ?? []) as LowRating[]).map((x, i) => ({ ...x, total: x.r1 + x.r2, i }))
+    .sort((a, b) => b.total - a.total || a.i - b.i);
+  const rankOf = (t: number) => ratings.findIndex((x) => x.total === t) + 1;
+  const ratingDetail = (x: { r1: number; r2: number }) => [x.r1 ? `1점 ${x.r1}` : "", x.r2 ? `2점 ${x.r2}` : ""].filter(Boolean).join(", ");
   const items = (itemRows ?? []) as ReportItem[];
   const { from, to } = monthRange(month);
 
@@ -318,6 +326,66 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
             </tfoot>
           )}
         </table>
+      </div>
+
+      <div className="card overflow-x-auto !p-0">
+        <h2 className="px-4 pt-4 font-semibold">{monthLabel(month)} 기사별 낮은 평점 (1~2점)</h2>
+        <ReadOnly on={readOnly}>
+        <table className="table mt-2">
+          <thead><tr><th className="w-14">순위</th><th>기사</th><th className="text-right">건수</th><th className="w-20 text-right">1점</th><th className="w-20 text-right">2점</th><th>메모</th><th /></tr></thead>
+          <tbody>
+            {ratings.map((x) => {
+              const f = `rate-${x.id}`;
+              return (
+                <tr key={x.id}>
+                  <td className="font-medium">{rankOf(x.total)}.</td>
+                  <td><input form={f} name="driver" defaultValue={x.driver} className="input w-full min-w-28" /></td>
+                  <td className="whitespace-nowrap text-right font-medium">{x.total}건 <span className="text-xs font-normal text-gray-500">({ratingDetail(x)})</span></td>
+                  <td className="text-right"><input form={f} name="r1" defaultValue={String(x.r1)} inputMode="numeric" className="input w-16 text-right" /></td>
+                  <td className="text-right"><input form={f} name="r2" defaultValue={String(x.r2)} inputMode="numeric" className="input w-16 text-right" /></td>
+                  <td><input form={f} name="memo" defaultValue={x.memo ?? ""} className="input w-full min-w-28" /></td>
+                  <td className="whitespace-nowrap">
+                    <form id={f} action={updateLowRating} className="inline">
+                      <input type="hidden" name="month" value={month} />
+                      <input type="hidden" name="id" value={x.id} />
+                      <button className="btn-secondary">저장</button>
+                    </form>
+                    <form action={deleteLowRating} className="ml-1 inline">
+                      <input type="hidden" name="id" value={x.id} />
+                      <button className="btn-secondary text-red-600">삭제</button>
+                    </form>
+                  </td>
+                </tr>
+              );
+            })}
+            <tr className="bg-gray-50">
+              <td />
+              <td><input form="rate-add" name="driver" placeholder="기사 (예: Henry, 외부업체)" required className="input w-full min-w-28" /></td>
+              <td />
+              <td className="text-right"><input form="rate-add" name="r1" placeholder="0" inputMode="numeric" className="input w-16 text-right" /></td>
+              <td className="text-right"><input form="rate-add" name="r2" placeholder="0" inputMode="numeric" className="input w-16 text-right" /></td>
+              <td><input form="rate-add" name="memo" placeholder="메모" className="input w-full min-w-28" /></td>
+              <td>
+                <form id="rate-add" action={addLowRating}>
+                  <input type="hidden" name="month" value={month} />
+                  <button className="btn whitespace-nowrap">추가</button>
+                </form>
+              </td>
+            </tr>
+          </tbody>
+          {ratings.length > 0 && (
+            <tfoot>
+              <tr className="font-semibold">
+                <td className="px-3 py-2" colSpan={2}>합계 ({ratings.length}명)</td>
+                <td className="px-3 py-2 text-right">{ratings.reduce((s, x) => s + x.total, 0)}건</td>
+                <td className="px-3 py-2 text-right">{ratings.reduce((s, x) => s + x.r1, 0)}</td>
+                <td className="px-3 py-2 text-right">{ratings.reduce((s, x) => s + x.r2, 0)}</td>
+                <td colSpan={2} />
+              </tr>
+            </tfoot>
+          )}
+        </table>
+        </ReadOnly>
       </div>
     </div>
   );

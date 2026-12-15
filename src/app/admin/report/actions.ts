@@ -49,3 +49,38 @@ export async function saveDirectorCash(formData: FormData) {
   if (error) throw new Error(error.message);
   revalidatePath("/admin/report");
 }
+
+/** 기사별 낮은 평점(1~2점) 건수 */
+function ratingFields(formData: FormData) {
+  const month = String(formData.get("month"));
+  if (!isMonth(month)) throw new Error("월이 올바르지 않습니다.");
+  const driver = text(formData.get("driver"));
+  if (!driver) throw new Error("기사 이름을 입력하세요.");
+  const n = (k: string) => {
+    const v = Number(String(formData.get(k) ?? "").trim() || 0);
+    if (!Number.isInteger(v) || v < 0 || v > 999) throw new Error("건수가 올바르지 않습니다.");
+    return v;
+  };
+  return { month, driver, r1: n("r1"), r2: n("r2"), memo: text(formData.get("memo")) };
+}
+
+export async function addLowRating(formData: FormData) {
+  const { supabase } = await assertOwner();
+  const { error } = await supabase.from("low_ratings").insert(ratingFields(formData));
+  if (error) throw new Error(error.message);
+  revalidatePath("/admin/report");
+}
+
+export async function updateLowRating(formData: FormData) {
+  const { supabase } = await assertOwner();
+  const { error } = await supabase.from("low_ratings").update(ratingFields(formData)).eq("id", String(formData.get("id")));
+  if (error) throw new Error(error.message);
+  revalidatePath("/admin/report");
+}
+
+export async function deleteLowRating(formData: FormData) {
+  const { supabase } = await assertOwner();
+  const { error } = await supabase.from("low_ratings").delete().eq("id", String(formData.get("id")));
+  if (error) throw new Error(error.message);
+  revalidatePath("/admin/report");
+}
