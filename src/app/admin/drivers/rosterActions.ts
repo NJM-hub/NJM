@@ -56,11 +56,13 @@ export async function saveDriverMonthNote(formData: FormData) {
   const month = String(formData.get("month"));
   if (!isMonth(month)) throw new Error("월이 올바르지 않습니다.");
   const unitKey = String(formData.get("unitKey"));
+  // 0 미지급, 1 지급완료, 2 이월 (다음 달 지급표에 더한다)
   const paid = formData.get("paid") === "1";
+  const carry = formData.get("paid") === "2";
   const { data: prev } = await supabase.from("driver_month_notes").select("paid,paid_at").eq("month", month).eq("unit_key", unitKey).maybeSingle();
   const now = new Date().toISOString();
   const { error } = await supabase.from("driver_month_notes").upsert({
-    month, unit_key: unitKey, note: text(formData.get("note")), paid,
+    month, unit_key: unitKey, note: text(formData.get("note")), paid, carry_over: carry,
     // 지급완료로 바꾼 시각 (계속 지급완료면 처음 시각 유지)
     paid_at: paid ? (prev?.paid ? prev.paid_at : now) : null,
     updated_at: now,
