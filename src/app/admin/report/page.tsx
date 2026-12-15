@@ -4,7 +4,7 @@ import { ReadOnly, ReadOnlyNotice } from "@/components/ReadOnly";
 import { isMonth, monthRange, won } from "@/lib/format";
 import { ledgerMonths, loadMonthLedger } from "@/lib/settlement/monthlyLedger";
 import { loadExternalCalls } from "@/lib/settlement/externalCalls";
-import { cashOrderAmount } from "@/lib/settlement/vehicleMonthly";
+import { cashOrderAmount, LOW_RATING_FORFEIT } from "@/lib/settlement/vehicleMonthly";
 import { saveMonthLedger } from "../settlement/actions";
 import { addLowRating, addReportItem, deleteLowRating, deleteReportItem, saveDirectorCash, updateLowRating, updateReportItem } from "./actions";
 
@@ -69,9 +69,9 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const lowOf = new Map<string, { r1: number; r2: number }>();
   for (const x of ratings) { const o = lowOf.get(x.driver) ?? { r1: 0, r2: 0 }; lowOf.set(x.driver, { r1: o.r1 + x.r1, r2: o.r2 + x.r2 }); }
   const reviewRows = [
-    ...reviewers.map((d) => ({ name: d.name, plates: d.plates, good: d.reviews + d.prevReviews, prev: d.prevReviews, amount: d.reviewAmount })),
+    ...reviewers.map((d) => ({ name: d.name, plates: d.plates, good: d.reviews + d.prevReviews, prev: d.prevReviews, amount: d.reviewAmount, forfeited: d.reviewForfeited })),
     ...[...lowOf.keys()].filter((n) => !reviewers.some((d) => d.name === n))
-      .map((n) => ({ name: n, plates: r.byDriver.find((d) => d.name === n)?.plates ?? [], good: 0, prev: 0, amount: 0 })),
+      .map((n) => ({ name: n, plates: r.byDriver.find((d) => d.name === n)?.plates ?? [], good: 0, prev: 0, amount: 0, forfeited: false })),
   ];
   // 대표님 오더 (담당자가 현금으로 받음, 회사로 들어오지 않아 월 차액에 넣지 않고 표기만)
   const bossOrders = [
@@ -324,7 +324,10 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
                     {low ? <span className="text-red-600">{low.r1 + low.r2}개</span> : "-"}
                     {low && <div className="text-xs text-gray-500">{ratingDetail(low)}</div>}
                   </td>
-                  <td className="text-right tabular-nums">{d.amount ? won(d.amount) : "-"}</td>
+                  <td className="text-right tabular-nums">
+                    {d.forfeited ? <span className="text-red-600">0원</span> : d.amount ? won(d.amount) : "-"}
+                    {d.forfeited && <div className="text-xs text-red-600">1~2점 {LOW_RATING_FORFEIT}개 이상 · 보상 제외</div>}
+                  </td>
                 </tr>
               );
             })}

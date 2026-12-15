@@ -39,6 +39,8 @@ export type VehicleMonthRow = {
   kkdayAmount?: number | null;
   /** 굿리뷰 추가 금액 (amount 에 이미 포함) */
   reviewBonus?: number;
+  /** 1~2점 평점을 여러 번 받아 빼 버린 굿리뷰 금액 (amount 에 들어 있지 않다) */
+  reviewForfeited?: number;
   /** 회사가 현금으로 받은 외부 오더 금액 (시트 예약번호 칸에 "＋55000"처럼 적힌 건). KKday 이외 매출, 부가세 빼지 않음 */
   cashAmount?: number | null;
 };
@@ -233,6 +235,20 @@ export function mergeByDriver(rows: VehicleMonthRow[]): Map<string, string> {
     }
   }
   return moved;
+}
+
+/** 한 달에 1~2점 평점을 이만큼 이상 받은 기사는 그 달 굿리뷰 보상을 주지 않는다 */
+export const LOW_RATING_FORFEIT = 2;
+
+/** 굿리뷰 보상을 빼는 기사: 그 달 줄의 굿리뷰 금액을 0으로 (개수는 reviewForfeited 로 남긴다) */
+export function forfeitReviews(rows: VehicleMonthRow[], drivers: Set<string>) {
+  if (!drivers.size) return;
+  for (const r of rows) {
+    if (!r.reviewBonus || !r.driverName || !drivers.has(r.driverName)) continue;
+    r.amount -= r.reviewBonus;
+    r.reviewForfeited = r.reviewBonus;
+    r.reviewBonus = 0;
+  }
 }
 
 /** 정산 단위 키 (URL·선택 값에 쓴다) */

@@ -170,3 +170,14 @@ describe("기사 이름 기준으로 합치기 (11월)", () => {
     expect(moved.get("v9661")).toBe("v9688~동효천");
   });
 });
+
+describe("1~2점 평점 2개 이상이면 굿리뷰 보상 제외", () => {
+  it("그 기사 줄의 굿리뷰 금액만 빼고 개수는 남긴다", async () => {
+    const { forfeitReviews } = await import("./vehicleMonthly");
+    const r = (id: string, driverName: string, reviewBonus = 0): VehicleMonthRow =>
+      ({ id, serviceDate: "2026-11-01", vehicleId: "v", plate: "9761", driverName, tripType: "공항 픽업", source: null, amount: 40000 + reviewBonus, reviewBonus });
+    const rows = [r("1", "이홍성", 3000), r("2", "이홍성"), r("3", "동효천", 3000)];
+    forfeitReviews(rows, new Set(["이홍성"]));
+    expect(rows.map((x) => [x.amount, x.reviewBonus, x.reviewForfeited])).toEqual([[40000, 0, 3000], [40000, 0, undefined], [43000, 3000, undefined]]);
+  });
+});
