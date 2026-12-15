@@ -4,6 +4,7 @@ import { ReadOnly, ReadOnlyNotice } from "@/components/ReadOnly";
 import { isMonth, monthRange, won } from "@/lib/format";
 import { ledgerMonths, loadMonthLedger } from "@/lib/settlement/monthlyLedger";
 import { loadExternalCalls } from "@/lib/settlement/externalCalls";
+import { cashOrderAmount } from "@/lib/settlement/vehicleMonthly";
 import { saveMonthLedger } from "../settlement/actions";
 import { addReportItem, deleteReportItem, saveDirectorCash, updateReportItem } from "./actions";
 
@@ -57,6 +58,11 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const inCount = r.ownCallCount;
   const reviewers = r.byDriver.filter((d) => d.reviews + d.prevReviews > 0)
     .sort((a, b) => b.reviews + b.prevReviews - (a.reviews + a.prevReviews) || a.name.localeCompare(b.name, "ko"));
+  // 대표님 오더 (담당자가 현금으로 받음, 회사로 들어오지 않아 월 차액에 넣지 않고 표기만)
+  const bossOrders = [
+    ...ext.inCalls.filter((c) => c.cash).map((c) => ({ id: c.id, date: c.date, who: [c.plate?.slice(-4), c.driverName].filter(Boolean).join(" "), content: c.content, got: c.settleAmount, paid: c.driverPay ?? 0 })),
+    ...ext.out.filter((c) => cashOrderAmount(c.bookingNo) != null).map((c) => ({ id: c.id, date: c.date, who: "외부 업체", content: [c.from, c.to].filter(Boolean).join(" → "), got: cashOrderAmount(c.bookingNo)!, paid: c.fare })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
   const per = (n: number, c: number) => (c ? Math.round(n / c) : 0);
   const cnt = (n: number) => n.toLocaleString("ko-KR");
   // 원천·현금 지출은 조운화 이사에게 준 돈: 외부콜 비용·직원 급여(직접 입력)을 쓰고 남은 돈이 이사 지출
@@ -247,6 +253,37 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
                 <td className="px-3 py-2">합계 ({r.byDriver.length}명)</td><td />
                 <td className="px-3 py-2 text-right">{cnt(r.byDriver.reduce((s, d) => s + d.calls, 0))}</td>
                 <td className="px-3 py-2 text-right">{cnt(r.byDriver.reduce((s, d) => s + d.own, 0))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+
+      <div className="card overflow-x-auto !p-0">
+        <h2 className="px-4 pt-4 font-semibold">{monthLabel(month)} 대표님 오더</h2>
+        <p className="px-4 pt-1 text-xs text-gray-500">담당자가 현금으로 받은 오더입니다. 회사로 들어오지 않아 월 차액에는 넣지 않고 표기만 합니다. 운행한 기사·외부 업체에 준 금액은 기사 지급·외부콜 비용에 이미 들어 있습니다.</p>
+        <table className="table mt-2">
+          <thead><tr><th>날짜</th><th>운행</th><th>내용</th><th className="text-right">받은 돈 (담당자)</th><th className="text-right">준 돈</th><th className="text-right">남은 돈</th></tr></thead>
+          <tbody>
+            {bossOrders.map((o) => (
+              <tr key={o.id}>
+                <td className="whitespace-nowrap">{o.date.slice(5).replace("-", "/")}</td>
+                <td className="whitespace-nowrap">{o.who}</td>
+                <td className="text-gray-600">{o.content}</td>
+                <td className="text-right tabular-nums">{won(o.got)}</td>
+                <td className="text-right tabular-nums">{won(o.paid)}</td>
+                <td className="text-right tabular-nums">{signed(o.got - o.paid)}</td>
+              </tr>
+            ))}
+            {!bossOrders.length && <tr><td colSpan={6} className="text-gray-500">이번 달 대표님 오더가 없습니다 (배차 확정된 건만 나옵니다).</td></tr>}
+          </tbody>
+          {bossOrders.length > 0 && (
+            <tfoot>
+              <tr className="font-semibold">
+                <td className="px-3 py-2">합계 ({bossOrders.length}건)</td><td /><td />
+                <td className="px-3 py-2 text-right">{won(bossOrders.reduce((s, o) => s + o.got, 0))}</td>
+                <td className="px-3 py-2 text-right">{won(bossOrders.reduce((s, o) => s + o.paid, 0))}</td>
+                <td className="px-3 py-2 text-right">{signed(bossOrders.reduce((s, o) => s + o.got - o.paid, 0))}</td>
               </tr>
             </tfoot>
           )}

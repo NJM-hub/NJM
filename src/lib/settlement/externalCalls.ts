@@ -49,6 +49,8 @@ export type InCall = {
   paid: boolean;
   /** 회사가 현금으로 받은 외부 오더 (시트 예약번호 칸 "＋55000"): 별도 수금 = 받은 금액 */
   cash?: boolean;
+  /** 현금 오더를 운행한 기사에게 준 금액 */
+  driverPay?: number;
 };
 
 type Row = {
@@ -167,6 +169,7 @@ export async function loadExternalCalls(db: SupabaseClient, month: string) {
         settleAmount: cash,
         paid: false,
         cash: true,
+        driverPay: r.fare,
       };
     })
     // 날짜(·시간)순, 같은 시각이면 차량순
