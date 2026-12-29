@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
-// 로그인 없이 열 수 있는 화면
-const PUBLIC = ["/login", "/setup"];
+// 로그인 없이 열 수 있는 화면 (/api/keepalive: 매일 DB 깨우기, 장부 내용은 돌려주지 않음)
+const PUBLIC = ["/login", "/setup", "/api/keepalive"];
 
 /**
  * 모든 요청에서 로그인 쿠키(서명·만료)를 확인하고, 없으면 로그인 화면으로 보낸다.
