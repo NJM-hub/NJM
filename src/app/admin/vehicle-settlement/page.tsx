@@ -71,8 +71,8 @@ const COUNT_HEAD = (
 );
 
 /** 굿리뷰 합계: 이번 달 운행 예약 줄에 붙은 것 + 지난달 이전 운행분(지난달 굿리뷰 비용) */
-function reviewStats(v: { rows: { reviewBonus?: number }[]; prevReviews: { amount: number }[] }) {
-  const cur = v.rows.filter((r) => r.reviewBonus);
+function reviewStats(v: { rows: { reviewBonus?: number; reviewForfeited?: number }[]; prevReviews: { amount: number }[] }) {
+  const cur = v.rows.filter((r) => r.reviewBonus || r.reviewForfeited);
   const curAmount = cur.reduce((s, r) => s + (r.reviewBonus ?? 0), 0);
   const prevAmount = v.prevReviews.reduce((s, x) => s + x.amount, 0);
   return { count: cur.length + v.prevReviews.length, amount: curAmount + prevAmount, cur: cur.length, curAmount, prev: v.prevReviews.length, prevAmount };
@@ -174,6 +174,7 @@ function Overview({ report }: { report: VehicleMonthReport }) {
                   return (
                     <td className="whitespace-nowrap text-right text-green-700" title={g.count ? `이번 달 운행 ${g.cur}건 ${won(g.curAmount)} · 지난달 운행 ${g.prev}건 ${won(g.prevAmount)}` : undefined}>
                       {g.count ? <>{won(g.amount)} <span className="text-xs text-gray-500">({g.count}건)</span></> : <span className="text-gray-400">-</span>}
+                      {v.reviewForfeited && <div className="text-xs text-red-600">1~2점 {v.lowRatings}개 · 보상 제외</div>}
                     </td>
                   );
                 })()}
@@ -344,6 +345,7 @@ function VehicleDetail({ report, v }: { report: VehicleMonthReport; v: VehicleMo
             return g.count > 0 ? (
               <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
                 굿리뷰 <b>{g.count}건 {won(g.amount)}</b>
+                {v.reviewForfeited && <span className="text-red-700"> · 이번 달 1~2점 평점 {v.lowRatings}개로 굿리뷰 보상을 주지 않습니다</span>}
                 {" "}(이번 달 운행 {g.cur}건 {won(g.curAmount)}은 금액 합계에, 지난달 운행 {g.prev}건 {won(g.prevAmount)}은 비용의 &quot;지난달 굿리뷰&quot;에 들어 있습니다)
               </p>
             ) : null;
@@ -497,6 +499,7 @@ function VehicleDetail({ report, v }: { report: VehicleMonthReport; v: VehicleMo
                         className={`input !w-28 !py-1 text-right ${r.edited ? "border-blue-400 bg-blue-50" : ""} ${r.amount < 0 ? "text-red-600" : ""}`}
                       />
                       {!!r.reviewBonus && <div className="mt-0.5 whitespace-nowrap text-xs font-medium text-green-700">굿리뷰 +{r.reviewBonus.toLocaleString("ko-KR")}</div>}
+                      {!!r.reviewForfeited && <div className="mt-0.5 whitespace-nowrap text-xs text-gray-400 line-through">굿리뷰 +{r.reviewForfeited.toLocaleString("ko-KR")}</div>}
                     </td>
                     {(() => {
                       const k = kkdayDiffOf(r);

@@ -10,6 +10,7 @@ const links = [
   { href: "/admin/vehicle-settlement", label: "차량별 월정산" },
   { href: "/admin/external-calls", label: "외부 콜" },
   { href: "/admin/settlement", label: "정산·세무" },
+  { href: "/admin/report", label: "보고서" },
   { href: "/admin/settings", label: "설정" },
   { href: "/admin/staff", label: "직원" },
   { href: "/admin/backup", label: "백업" },
@@ -17,7 +18,7 @@ const links = [
 
 /** 직원(배차·차량 관리)에게는 보이지 않는 관리자 전용 메뉴 */
 const MANAGER_HIDDEN = new Set(["/admin/settings", "/admin/staff", "/admin/backup"]);
-const OWNER_ONLY = new Set(["/admin/vehicle-settlement", "/admin/settlement", "/admin/settings", "/admin/staff", "/admin/backup"]);
+const OWNER_ONLY = new Set(["/admin/vehicle-settlement", "/admin/settlement", "/admin/report", "/admin/settings", "/admin/staff", "/admin/backup"]);
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user, role } = await requireAdmin();

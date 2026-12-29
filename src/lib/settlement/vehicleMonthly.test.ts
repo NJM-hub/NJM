@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_WITHHOLDING } from "@/lib/tax";
-import { assignSettleOperators, cashOrderAmount, mergeIntoHomeVehicle, computePayout, kkdayDiffOf, inOutLabel, OWN_CALL, summarizeOperators, summarizeVehicleMonth, type VehicleMonthRow } from "./vehicleMonthly";
+import { assignSettleOperators, cashOrderAmount, MERGE_HOME, mergeIntoHomeVehicle, computePayout, kkdayDiffOf, inOutLabel, OWN_CALL, summarizeOperators, summarizeVehicleMonth, type VehicleMonthRow } from "./vehicleMonthly";
 
 let n = 0;
 const row = (date: string, plate: string, tripType: string | null, extra: Partial<VehicleMonthRow> = {}): VehicleMonthRow => ({
@@ -123,5 +123,63 @@ describe("다른 차량 담당 기사의 운행은 담당 차량 정산으로", 
     const rows = [row("v9756", "161하9756", "박성걸"), row("v9756", "161하9756", "차종산", "차종산")];
     mergeIntoHomeVehicle(rows);
     expect(rows[1]).toMatchObject({ vehicleId: "v9756", settleOperator: "차종산" });
+  });
+});
+
+describe("시트에 적힌 이름·차량 그대로 정산 (12/10 차수영 9754 수리 → 9760 임시 운행)", () => {
+  it("차수영9760 건은 9760 차수영으로 따로, 9754 차수영 정산과 합치지 않는다", async () => {
+    const { parseDriverCell } = await import("@/lib/kkday/sheet");
+    const { operatorOf } = await import("./vehicleMonthlyLoad");
+    expect(parseDriverCell("车秀荣9760")).toMatchObject({ kind: "vehicle", plateSuffix: "9760" });
+    expect(operatorOf({ 기사: "车秀荣9760" })).toBe("차수영");
+    const r = (id: string, vehicleId: string, plate: string, driverName: string | null, operator: string, serviceDate: string): VehicleMonthRow =>
+      ({ id, serviceDate, vehicleId, plate, driverName, operator, tripType: "공항 픽업", source: null, amount: 40000 });
+    const rows = [
+      r("1", "v9754", "161하9754", "차수영", "차수영", "2026-12-09"),
+      r("2", "v9760", "161하9760", null, "김세곤", "2026-12-07"),
+      r("3", "v9760", "161하9760", null, "김세곤", "2026-12-07"),
+      r("4", "v9760", "161하9760", null, "차수영", "2026-12-10"),
+    ];
+    assignSettleOperators(rows);
+    expect(MERGE_HOME["2026-12"]).toBeUndefined();
+    expect(summarizeVehicleMonth(rows).map((v) => [v.plate, v.driverName, v.total.calls])).toEqual([
+      ["161하9754", "차수영", 1],
+      ["161하9760", "김세곤", 2],
+      ["161하9760", "차수영", 1],
+    ]);
+  });
+});
+
+describe("기사 이름 기준으로 합치기 (11월)", () => {
+  it("같은 기사의 여러 차량 줄을 가장 최근 운행 차량 하나로 모은다", async () => {
+    const { mergeByDriver } = await import("./vehicleMonthly");
+    const r = (id: string, vehicleId: string, plate: string, driverName: string, serviceDate: string, settleOperator = ""): VehicleMonthRow =>
+      ({ id, serviceDate, vehicleId, plate, driverName, operator: driverName, settleOperator, tripType: "공항 픽업", source: null, amount: 40000 });
+    const rows = [
+      r("1", "v9756", "161하9756", "정림건", "2026-11-20"),
+      r("2", "v9661", "161허9661", "동효천", "2026-11-20"),
+      r("3", "v9661", "161허9661", "정림건", "2026-11-26", "정림건"),
+      r("4", "v9688", "161허9688", "동효천", "2026-11-27", "동효천"),
+    ];
+    const moved = mergeByDriver(rows);
+    expect(summarizeVehicleMonth(rows).map((v) => [v.plate, v.driverName, v.total.calls])).toEqual([
+      ["161허9661", "정림건", 2],
+      ["161허9688", "동효천", 2],
+    ]);
+    expect(moved.get("v9756")).toBe("v9661~정림건");
+    expect(moved.get("v9661")).toBe("v9688~동효천");
+  });
+});
+
+describe("1~2점 평점 2개 이상이면 굿리뷰 보상 제외", () => {
+  it("그 기사 줄의 굿리뷰 금액만 빼고 개수는 남긴다 (12월부터)", async () => {
+    const { LOW_RATING_FORFEIT_FROM } = await import("./vehicleMonthly");
+    expect(LOW_RATING_FORFEIT_FROM).toBe("2026-12");
+    const { forfeitReviews } = await import("./vehicleMonthly");
+    const r = (id: string, driverName: string, reviewBonus = 0): VehicleMonthRow =>
+      ({ id, serviceDate: "2026-11-01", vehicleId: "v", plate: "9761", driverName, tripType: "공항 픽업", source: null, amount: 40000 + reviewBonus, reviewBonus });
+    const rows = [r("1", "이홍성", 3000), r("2", "이홍성"), r("3", "동효천", 3000)];
+    forfeitReviews(rows, new Set(["이홍성"]));
+    expect(rows.map((x) => [x.amount, x.reviewBonus, x.reviewForfeited])).toEqual([[40000, 0, 3000], [40000, 0, undefined], [43000, 3000, undefined]]);
   });
 });

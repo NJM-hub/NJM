@@ -25,8 +25,22 @@ export default async function DriverPayPage({ searchParams }: { searchParams: Pr
     loadVehicleMonth(supabase, month),
     loadSettings(supabase),
     supabase.from("driver_roster").select("id,name,name_zh,vehicle_id,rrn_enc,bank_name,bank_account_enc,account_holder"),
-    supabase.from("driver_month_notes").select("unit_key,note,paid,paid_at").eq("month", month),
+    supabase.from("driver_month_notes").select("unit_key,note,paid,paid_at,carry_over").eq("month", month),
   ]);
+  // 지난달 지급표에서 "이월"로 둔 기사의 지난달 지급액을 이번 달에 더한다
+  const prevMonth = (() => { const [y, m] = month.split("-").map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; })();
+  const { data: prevCarry } = await supabase.from("driver_month_notes").select("unit_key").eq("month", prevMonth).eq("carry_over", true);
+  const carryIn = new Map<string, { amount: number; plate: string; vehicleId: string; key: string }>();
+  if (prevCarry?.length) {
+    const prevReport = await loadVehicleMonth(supabase, prevMonth);
+    for (const c of prevCarry) {
+      const v = prevReport.vehicles.find((x) => x.key === c.unit_key);
+      if (!v) continue;
+      const name = v.operator || v.driverName || "";
+      const o = carryIn.get(name);
+      carryIn.set(name, { amount: (o?.amount ?? 0) + v.payout.pay, plate: v.plate, vehicleId: v.vehicleId, key: `carry~${v.key}` });
+    }
+  }
   const aliases = parseDriverAliases(settings.driver_aliases);
   const key = (n: string | null | undefined) => norm(canonicalDriver(n ?? "", aliases) ?? n);
   const roster = (rosterRows ?? []) as Roster[];
@@ -36,25 +50,38 @@ export default async function DriverPayPage({ searchParams }: { searchParams: Pr
     const list = roster.filter((r) => [r.name, r.name_zh, ko(r.name_zh)].some((n) => n && key(n) === key(name)));
     return list.find((r) => r.vehicle_id === vehicleId) ?? list[0] ?? null;
   };
-  const noteOf = new Map((notes ?? []).map((n) => [n.unit_key as string, n as { note: string | null; paid: boolean; paid_at: string | null }]));
+  const noteOf = new Map((notes ?? []).map((n) => [n.unit_key as string, n as { note: string | null; paid: boolean; paid_at: string | null; carry_over: boolean }]));
 
-  const rows = report.vehicles.map((v) => {
-    const name = v.operator || v.driverName || "";
+  // 이월받을 기사가 이번 달 정산에 없으면 이월분만 한 줄로
+  const units = [
+    ...report.vehicles.map((v) => ({ key: v.key, vehicleId: v.vehicleId, plate: v.plate, name: v.operator || v.driverName || "", status: v.status as string, pay: v.payout.pay })),
+    ...[...carryIn].filter(([n]) => !report.vehicles.some((v) => (v.operator || v.driverName) === n))
+      .map(([n, c]) => ({ key: c.key, vehicleId: c.vehicleId, plate: c.plate, name: n, status: "confirmed", pay: 0 })),
+  ];
+  const carried = new Set<string>();
+  const rows = units.map((v) => {
+    const name = v.name;
+    // 같은 기사가 여러 줄이면 이월분은 첫 줄에만
+    const carry = name && !carried.has(name) ? carryIn.get(name)?.amount ?? 0 : 0;
+    if (carry) carried.add(name);
     const r = name ? find(name, v.vehicleId) : null;
     const rrn = r ? decrypt(r.rrn_enc) : null;
     return {
-      key: v.key, plate: v.plate, name, status: v.status, pay: v.payout.pay,
+      key: v.key, plate: v.plate, name, status: v.status, pay: v.pay + carry, base: v.pay, carry,
       rrn: rrn ? formatRrn(rrn) : null,
       account: r ? [r.bank_name, decrypt(r.bank_account_enc), r.account_holder && r.account_holder !== r.name ? `(${r.account_holder})` : null].filter(Boolean).join(" ") || null : null,
       inRoster: !!r,
       note: noteOf.get(v.key)?.note ?? "",
       paid: noteOf.get(v.key)?.paid ?? false,
+      carryOver: noteOf.get(v.key)?.carry_over ?? false,
       paidAt: noteOf.get(v.key)?.paid_at ?? null,
     };
   });
   const total = rows.reduce((s, r) => s + r.pay, 0);
   const paidTotal = rows.filter((r) => r.paid).reduce((s, r) => s + r.pay, 0);
   const paidCount = rows.filter((r) => r.paid).length;
+  const carryRows = rows.filter((r) => r.carryOver);
+  const carryTotal = carryRows.reduce((s, r) => s + r.pay, 0);
 
   return (
     <div className="space-y-6">
@@ -81,7 +108,7 @@ export default async function DriverPayPage({ searchParams }: { searchParams: Pr
             {rows.map((r) => {
               const f = `note-${r.key}`;
               return (
-                <tr key={r.key} className={r.paid ? "bg-green-50" : ""}>
+                <tr key={r.key} className={r.paid ? "bg-green-50" : r.carryOver ? "bg-amber-50" : ""}>
                   <td className="whitespace-nowrap">{r.plate}</td>
                   <td className="whitespace-nowrap">
                     {r.name || "-"}
@@ -89,19 +116,24 @@ export default async function DriverPayPage({ searchParams }: { searchParams: Pr
                   </td>
                   <td className="whitespace-nowrap">{r.rrn ?? <span className="text-xs text-red-600">{r.inRoster ? "없음" : "명단에 없음"}</span>}</td>
                   <td className="whitespace-nowrap">{r.account ?? <span className="text-xs text-red-600">{r.inRoster ? "없음" : "명단에 없음"}</span>}</td>
-                  <td className={`whitespace-nowrap text-right font-semibold ${r.pay < 0 ? "text-red-600" : ""}`}>{won(r.pay)}</td>
+                  <td className={`whitespace-nowrap text-right font-semibold ${r.pay < 0 ? "text-red-600" : ""}`}>
+                    {won(r.pay)}
+                    {r.carry > 0 && <div className="text-xs font-normal text-amber-700">{monthLabel(month)} {won(r.base)} + {Number(prevMonth.slice(5))}월 이월 {won(r.carry)}</div>}
+                  </td>
                   <td className="whitespace-nowrap">
                     <form id={f} action={saveDriverMonthNote} className="flex gap-1">
                       <input type="hidden" name="month" value={month} />
                       <input type="hidden" name="unitKey" value={r.key} />
-                      <select name="paid" defaultValue={r.paid ? "1" : "0"} className={`input !w-28 !py-1 ${r.paid ? "text-green-700" : "text-red-600"}`}>
+                      <select name="paid" defaultValue={r.paid ? "1" : r.carryOver ? "2" : "0"} className={`input !w-28 !py-1 ${r.paid ? "text-green-700" : r.carryOver ? "text-amber-700" : "text-red-600"}`}>
                         <option value="0">미지급</option>
                         <option value="1">지급완료</option>
+                        <option value="2">이월</option>
                       </select>
                       <input name="note" defaultValue={r.note} placeholder="비고" className="input !w-48 !py-1" />
                       <SubmitButton className="btn-secondary !px-2 !py-1 text-xs" pendingText="...">저장</SubmitButton>
                     </form>
                     {r.paid && r.paidAt && <div className="mt-0.5 text-xs text-green-700">지급완료 {fmtDateTime(r.paidAt)}</div>}
+                    {r.carryOver && <div className="mt-0.5 text-xs text-amber-700">다음 달 지급표에 더해집니다</div>}
                   </td>
                 </tr>
               );
@@ -115,7 +147,8 @@ export default async function DriverPayPage({ searchParams }: { searchParams: Pr
                 <td className="px-3 py-2 text-right">{won(total)}</td>
                 <td className="px-3 py-2 text-sm font-normal">
                   <span className="text-green-700">지급완료 {paidCount}명 {won(paidTotal)}</span>
-                  <span className="ml-3 text-red-600">미지급 {rows.length - paidCount}명 {won(total - paidTotal)}</span>
+                  <span className="ml-3 text-red-600">미지급 {rows.length - paidCount - carryRows.length}명 {won(total - paidTotal - carryTotal)}</span>
+                  {carryRows.length > 0 && <span className="ml-3 text-amber-700">이월 {carryRows.length}명 {won(carryTotal)}</span>}
                 </td>
               </tr>
             </tfoot>

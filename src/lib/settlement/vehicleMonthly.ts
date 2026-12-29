@@ -39,6 +39,8 @@ export type VehicleMonthRow = {
   kkdayAmount?: number | null;
   /** 굿리뷰 추가 금액 (amount 에 이미 포함) */
   reviewBonus?: number;
+  /** 1~2점 평점을 여러 번 받아 빼 버린 굿리뷰 금액 (amount 에 들어 있지 않다) */
+  reviewForfeited?: number;
   /** 회사가 현금으로 받은 외부 오더 금액 (시트 예약번호 칸에 "＋55000"처럼 적힌 건). KKday 이외 매출, 부가세 빼지 않음 */
   cashAmount?: number | null;
 };
@@ -160,14 +162,19 @@ export function assignSettleOperators(rows: VehicleMonthRow[]) {
   }
 }
 
-/** 이 달부터: 다른 차량의 담당 기사가 잠깐 다른 차량으로 운행한 건은 그 기사의 담당 차량 정산으로 합친다 (그 전 달 정산은 그대로) */
-export const MERGE_HOME_FROM = "2026-10";
+/**
+ * 다른 차량의 담당 기사가 잠깐 다른 차량으로 운행한 건을 그 기사의 담당 차량 정산으로 합치는 달과 기사.
+ * "all" 이면 그 달 모든 기사 (10월: 임걸 9860 → 9914), 이름 목록이면 그 기사만 (11월: 김용철 9755 → 9778).
+ * 그 밖의 달·기사는 차량을 바꾸면 차량별로 따로 정산한다 (예: 11/25 정림건 9756 → 9661, 동효천 9661 → 9688)
+ * 12월부터는 항상 시트에 적힌 이름·차량 그대로 (예: 12/10 차수영 9754 수리 → "车秀荣9760" 은 9760 차수영으로 따로)
+ */
+export const MERGE_HOME: Record<string, "all" | string[]> = { "2026-10": "all", "2026-11": ["김용철"] };
 
 /**
  * 따로 정산되는 줄(settleOperator)인데 그 기사가 같은 달 다른 차량의 담당 기사이면, 그 담당 차량 정산으로 옮긴다.
  * 예) 임걸이 9914 담당인데 10/1에 9860으로 3건 운행 → 9914 임걸 정산에 합침. 담당 차량이 둘 이상이면 그대로 둔다.
  */
-export function mergeIntoHomeVehicle(rows: VehicleMonthRow[]) {
+export function mergeIntoHomeVehicle(rows: VehicleMonthRow[], drivers: "all" | string[] = "all") {
   const home = new Map<string, Set<string>>();
   const plateOf = new Map<string, string>();
   for (const r of rows) {
@@ -177,6 +184,7 @@ export function mergeIntoHomeVehicle(rows: VehicleMonthRow[]) {
   }
   for (const r of rows) {
     if (!r.settleOperator || r.manualSource) continue;
+    if (drivers !== "all" && !drivers.includes(r.settleOperator)) continue;
     const vs = home.get(r.settleOperator);
     if (!vs || vs.size !== 1) continue;
     const w = [...vs][0];
@@ -184,6 +192,64 @@ export function mergeIntoHomeVehicle(rows: VehicleMonthRow[]) {
     r.vehicleId = w;
     r.plate = plateOf.get(w) ?? r.plate;
     r.settleOperator = "";
+  }
+}
+
+/**
+ * 기사 이름 기준으로 한 줄에 합치는 달: 같은 기사가 여러 차량을 운행했으면 모두 가장 최근에 운행한 차량 정산으로 모은다.
+ * (11월: 정림건 9756 → 9661, 동효천 9661 → 9688, Henry 9721·9759, 손학송, 김세곤 등)
+ */
+export const MERGE_BY_DRIVER = new Set(["2026-11"]);
+
+/** 정산 줄의 기사 이름 */
+const rowDriver = (r: VehicleMonthRow) => r.settleOperator || r.driverName || null;
+
+/**
+ * 같은 기사의 줄을 가장 최근 운행 차량 하나로 모은다. 그 차량의 담당 기사면 기본 줄, 아니면 그 기사 이름 줄.
+ * 돌려주는 값: 옮긴 정산 단위 키 → 새 키 (비용을 합칠 때 쓴다)
+ */
+export function mergeByDriver(rows: VehicleMonthRow[]): Map<string, string> {
+  const mainOf = new Map<string, string>();
+  for (const r of rows) if (!r.settleOperator && r.driverName && !mainOf.has(r.vehicleId)) mainOf.set(r.vehicleId, r.driverName);
+  const byDriver = new Map<string, VehicleMonthRow[]>();
+  for (const r of rows) {
+    const d = rowDriver(r);
+    if (d) byDriver.set(d, [...(byDriver.get(d) ?? []), r]);
+  }
+  const moved = new Map<string, string>();
+  for (const [driver, list] of byDriver) {
+    if (new Set(list.map((r) => r.vehicleId)).size < 2) continue;
+    // 가장 최근 운행 날짜의 차량 (직접 추가 항목보다 배차 건 우선)
+    const runs = list.filter((r) => !r.manualSource);
+    const latest = [...(runs.length ? runs : list)].sort((a, b) => b.serviceDate.localeCompare(a.serviceDate))[0];
+    const target = latest.vehicleId;
+    const op = mainOf.get(target) === driver ? "" : driver;
+    for (const r of list) {
+      const from = settleKey(r.vehicleId, r.settleOperator ?? "");
+      const to = settleKey(target, op);
+      if (from !== to) moved.set(from, to);
+      r.vehicleId = target;
+      r.plate = latest.plate;
+      r.settleOperator = op;
+      r.driverName = driver;
+    }
+  }
+  return moved;
+}
+
+/** 한 달에 1~2점 평점을 이만큼 이상 받은 기사는 그 달 굿리뷰 보상을 주지 않는다 */
+export const LOW_RATING_FORFEIT = 2;
+/** 위 규칙을 적용하는 첫 달 (12/1부터 시행, 11월 이전 정산은 그대로) */
+export const LOW_RATING_FORFEIT_FROM = "2026-12";
+
+/** 굿리뷰 보상을 빼는 기사: 그 달 줄의 굿리뷰 금액을 0으로 (개수는 reviewForfeited 로 남긴다) */
+export function forfeitReviews(rows: VehicleMonthRow[], drivers: Set<string>) {
+  if (!drivers.size) return;
+  for (const r of rows) {
+    if (!r.reviewBonus || !r.driverName || !drivers.has(r.driverName)) continue;
+    r.amount -= r.reviewBonus;
+    r.reviewForfeited = r.reviewBonus;
+    r.reviewBonus = 0;
   }
 }
 

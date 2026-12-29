@@ -7,9 +7,9 @@ import { ko } from "@/lib/ko";
 import { fareRulesOf, loadSettings, withholdingOf } from "@/lib/settings";
 import { normalizeTripType } from "@/lib/trip";
 import { parseDriverCell } from "@/lib/kkday/sheet";
-import { vehicleFare } from "./fare";
+import { isJiipOn, vehicleFare } from "./fare";
 import {
-  MERGE_HOME_FROM, mergeIntoHomeVehicle, OWN_CALL, assignSettleOperators, cashOrderAmount, computePayout, ownCallAmount, settleKey, summarizeVehicleMonth, tripKind,
+  LOW_RATING_FORFEIT, LOW_RATING_FORFEIT_FROM, MERGE_BY_DRIVER, MERGE_HOME, forfeitReviews, mergeByDriver, mergeIntoHomeVehicle, OWN_CALL, assignSettleOperators, cashOrderAmount, computePayout, ownCallAmount, settleKey, summarizeVehicleMonth, tripKind,
   type Expenses, type Payout, type VehicleMonth, type VehicleMonthRow,
 } from "./vehicleMonthly";
 
@@ -20,7 +20,7 @@ type Row = {
   unassigned_reason: string | null;
   fare: number;
   settle_amount: number | null;
-  vehicles: { plate_number: string; driver_name: string | null; jiip?: boolean | null } | null;
+  vehicles: { plate_number: string; driver_name: string | null; jiip?: boolean | null; jiip_until?: string | null } | null;
   drivers: { name: string } | null;
   dispatch_runs: { service_date: string };
   bookings: {
@@ -45,7 +45,7 @@ export type VehicleMonthReport = {
   month: string;
   companyName: string | null;
   ownCallFee: number;
-  vehicles: (VehicleMonth & { expenses: Expenses | null; payout: Payout; prevReviews: { bookingNo: string; serviceDate: string; amount: number }[] } & SettlementStatus)[];
+  vehicles: (VehicleMonth & { expenses: Expenses | null; payout: Payout; prevReviews: { bookingNo: string; serviceDate: string; amount: number; forfeited?: number }[]; reviewForfeited?: boolean; lowRatings?: number } & SettlementStatus)[];
   /** 외부(타업체)로 넘긴 콜, 날짜별 */
   external: ExternalDay[];
   /** 배차가 초안만 있고 확정되지 않은 날짜 (정산에서 빠짐) */
@@ -71,7 +71,7 @@ export async function loadVehicleMonth(db: SupabaseClient, month: string): Promi
     fetchAll((a, b) => db
       .from("dispatch_assignments")
       .select(
-        "id,booking_id,vehicle_id,unassigned_reason,fare,settle_amount,vehicles(plate_number,driver_name,jiip),drivers(name),dispatch_runs!inner(service_date,status)," +
+        "id,booking_id,vehicle_id,unassigned_reason,fare,settle_amount,vehicles(plate_number,driver_name,jiip,jiip_until),drivers(name),dispatch_runs!inner(service_date,status)," +
           "bookings(booking_no,flight_no,trip_type,source,pickup_at,vehicle_class,pax,memo,fare,pickup_address,dropoff_address,pickup_place,dropoff_place,raw)",
       )
       .eq("dispatch_runs.status", "confirmed")
@@ -95,7 +95,7 @@ export async function loadVehicleMonth(db: SupabaseClient, month: string): Promi
       // 손으로 고친 값이 있으면 그 값
       const base = own
         ? ownCallAmount(r.bookings?.fare, ownCallFee)
-        : r.bookings ? vehicleFare(r.bookings, rules, r.vehicles?.jiip, r.dispatch_runs.service_date) : r.fare ?? 0;
+        : r.bookings ? vehicleFare(r.bookings, rules, isJiipOn(r.vehicles, r.dispatch_runs.service_date), r.dispatch_runs.service_date) : r.fare ?? 0;
       return {
         id: r.id,
         serviceDate: r.dispatch_runs.service_date,
@@ -219,7 +219,17 @@ export async function loadVehicleMonth(db: SupabaseClient, month: string): Promi
     r.cashAmount = r.source === OWN_CALL ? null : cashOrderAmount(r.bookingNo);
   }
 
-  if (month >= MERGE_HOME_FROM) mergeIntoHomeVehicle(vehicleRows);
+  if (MERGE_HOME[month]) mergeIntoHomeVehicle(vehicleRows, MERGE_HOME[month]);
+  if (MERGE_BY_DRIVER.has(month)) mergeByDriver(vehicleRows);
+  // 1~2점 평점을 2개 이상 받은 기사: 그 달 굿리뷰 보상 제외 (보고서 → 기사별 굿리뷰에서 입력)
+  const { data: lowRows } = await db.from("low_ratings").select("driver,r1,r2").eq("month", month);
+  const lowCount = new Map<string, number>();
+  for (const x of lowRows ?? []) {
+    const name = canonicalDriver(x.driver as string, aliases) ?? (x.driver as string);
+    lowCount.set(name, (lowCount.get(name) ?? 0) + (x.r1 as number) + (x.r2 as number));
+  }
+  const forfeited = new Set(month >= LOW_RATING_FORFEIT_FROM ? [...lowCount].filter(([, n]) => n >= LOW_RATING_FORFEIT).map(([k]) => k) : []);
+  forfeitReviews(vehicleRows, forfeited);
 
   const tax = withholdingOf(settings);
 
@@ -230,14 +240,17 @@ export async function loadVehicleMonth(db: SupabaseClient, month: string): Promi
     vehicles: (() => {
       const units = summarizeVehicleMonth(vehicleRows);
       // 지난달 굿리뷰를 정산 단위로: 시트 기사 칸의 차량 중 그 기사 이름 단위, 없으면 차량 담당 기사 단위
-      const prevOf = new Map<string, { bookingNo: string; serviceDate: string; amount: number }[]>();
+      const prevOf = new Map<string, { bookingNo: string; serviceDate: string; amount: number; forfeited: number }[]>();
       for (const x of prevReviewList) {
         const label = parseDriverCell(x.driver_label);
         const name = canonicalDriver(ko(label?.kind === "vehicle" ? label.driverName : x.driver_label), aliases);
         const cands = units.filter((u) => u.vehicleId === x.vehicle_id);
-        const u = cands.find((c) => name && c.driverName === name) ?? cands.find((c) => c.key === c.vehicleId) ?? cands[0];
+        // 차량을 합친 달은 같은 이름의 정산이 다른 차량에 있을 수 있다
+        const u = cands.find((c) => name && c.driverName === name) ?? (MERGE_BY_DRIVER.has(month) ? units.find((c) => name && c.driverName === name) : undefined)
+          ?? cands.find((c) => c.key === c.vehicleId) ?? cands[0];
         if (!u) continue;
-        prevOf.set(u.key, [...(prevOf.get(u.key) ?? []), { bookingNo: x.booking_no, serviceDate: x.serviceDate, amount: x.amount }]);
+        const lost = !!u.driverName && forfeited.has(u.driverName);
+        prevOf.set(u.key, [...(prevOf.get(u.key) ?? []), { bookingNo: x.booking_no, serviceDate: x.serviceDate, amount: lost ? 0 : x.amount, forfeited: lost ? x.amount : 0 }]);
       }
       return units.map((v) => {
       const e = expenseOf.get(v.key) ?? null;
@@ -249,6 +262,8 @@ export async function loadVehicleMonth(db: SupabaseClient, month: string): Promi
       return {
         ...v,
         prevReviews,
+        reviewForfeited: !!v.driverName && forfeited.has(v.driverName),
+        lowRatings: v.driverName ? lowCount.get(v.driverName) ?? 0 : 0,
         expenses: ex,
         payout: computePayout(v.total.amount, ex, tax),
         status: e?.status === "confirmed" ? "confirmed" : "draft",

@@ -59,16 +59,16 @@ export default async function SettlementPage({ searchParams }: { searchParams: P
         <div className="px-4 pt-4">
           <div className="font-semibold">샌딩 · 픽업 전체 정산표</div>
           <p className="mt-1 text-xs text-gray-500">
-            KKday 정산 합계는 정산내역서(실제 정산 받은 금액, 부가세 포함), 비용은 차량별 월정산에 입력한 비용(외부 콜 제외), 기사 지급은 차량별 월정산의 차액(세액 포함)입니다 (1~8월은 확정한 금액으로 고정).
-            차량 할부금·원천 지출·현금 지출·사무실 지출은 직접 입력 후 저장하거나, 월을 눌러 지출 상세 내역을 적으면 그 합계가 들어갑니다. 남은 차액 = 부가세 제외 − 비용 − 기사 지급 − 할부금 − 원천 지출 − 현금 지출 − 사무실 지출.
+            KKday 부가세 제외는 정산내역서(실제 정산 받은 금액) ÷ 1.1, 기사 외부 콜 입금은 기사들이 외부에서 받은 콜로 회사에 낸 금액(기사 지급에서 빼지 않고 따로 받는 수익), 비용은 차량별 월정산에 입력한 비용(외부 콜 제외), 기사 지급은 차량별 월정산의 차액(세액 포함)입니다 (1~8월은 확정한 금액으로 고정).
+            차량 할부금·원천 지출·현금 지출·사무실 지출은 직접 입력 후 저장하거나, 월을 눌러 지출 상세 내역을 적으면 그 합계가 들어갑니다. 남은 차액 = 부가세 제외 + 기사 외부 콜 입금 − 비용 − 기사 지급 − 할부금 − 원천 지출 − 현금 지출 − 사무실 지출.
           </p>
         </div>
         <table className="table mt-3">
           <thead>
             <tr>
               <th>월</th>
-              <th className="text-right">KKday 정산 합계</th>
               <th className="text-right">KKday 부가세 제외</th>
+              <th className="text-right">기사 외부 콜 입금</th>
               <th className="text-right">비용</th>
               <th className="text-right">기사 지급(세액포함)</th>
               <th className="text-right">차량 할부금</th>
@@ -87,8 +87,8 @@ export default async function SettlementPage({ searchParams }: { searchParams: P
                   <td className="whitespace-nowrap font-medium">
                     <Link href={`/admin/settlement/${r.month}`} className="text-blue-700 underline">{monthLabel(r.month)}</Link>
                   </td>
-                  <td className="text-right">{won(r.kkdayAmount)}</td>
                   <td className="text-right">{won(r.kkdayNet)}</td>
+                  <td className="text-right">{won(r.ownCallIncome)}{r.ownCallCount > 0 && <div className="text-xs text-gray-500">{r.ownCallCount}건</div>}</td>
                   <td className="text-right">{won(r.cost)}</td>
                   <td className="text-right">{won(r.driverPay)}</td>
                   <LedgerCell r={r} form={f} name="vehicle_installment" value={r.installment} itemized={r.itemized.installment} />
@@ -112,8 +112,8 @@ export default async function SettlementPage({ searchParams }: { searchParams: P
             <tfoot>
               <tr className="font-semibold">
                 <td className="px-3 py-2">합계</td>
-                <td className="px-3 py-2 text-right">{won(sum((r) => r.kkdayAmount))}</td>
                 <td className="px-3 py-2 text-right">{won(sum((r) => r.kkdayNet))}</td>
+                <td className="px-3 py-2 text-right">{won(sum((r) => r.ownCallIncome))}</td>
                 <td className="px-3 py-2 text-right">{won(sum((r) => r.cost))}</td>
                 <td className="px-3 py-2 text-right">{won(sum((r) => r.driverPay))}</td>
                 <td className="px-3 py-2 text-right">{won(sum((r) => r.installment))}</td>
