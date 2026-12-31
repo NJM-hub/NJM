@@ -6,6 +6,7 @@ const links = [
   { href: "/admin/upload", label: "일정표 업로드" },
   { href: "/admin/dispatch", label: "배차" },
   { href: "/admin/vehicles", label: "차량" },
+  { href: "/admin/location", label: "차량 위치" },
   { href: "/admin/drivers", label: "기사" },
   { href: "/admin/vehicle-settlement", label: "차량별 월정산" },
   { href: "/admin/external-calls", label: "외부 콜" },
